@@ -3,9 +3,13 @@ import {
   Table, Button, Input, Select, Tag, Space, message,
   Row, Col, Card, Statistic, Modal, Divider, Tabs, Badge
 } from 'antd';
-import { PlusOutlined, SearchOutlined, EyeOutlined, ReloadOutlined, WarningOutlined, SendOutlined } from '@ant-design/icons';
+import {
+  PlusOutlined, SearchOutlined, EyeOutlined, ReloadOutlined,
+  WarningOutlined, SendOutlined, UserAddOutlined,
+} from '@ant-design/icons';
 import crmService from '../../services/crmService.js';
 import masterService from '../../services/masterService.js';
+import userService from '../../services/userService.js';
 import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 
 const CATEGORY_COLORS = {
@@ -25,6 +29,8 @@ const CATEGORY_OPTIONS = Object.keys(CATEGORY_COLORS).map(k => ({ value: k, labe
 const PRIORITY_OPTIONS = Object.keys(PRIORITY_COLORS).map(k => ({ value: k, label: k }));
 const STATUS_OPTIONS = Object.keys(STATUS_COLORS).map(k => ({ value: k, label: k.replace(/_/g, ' ') }));
 
+const emptyAssignForm = { assignedTo: undefined, remarks: '' };
+
 const ComplaintDashboard = () => {
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -35,22 +41,30 @@ const ComplaintDashboard = () => {
   const [priorityFilter, setPriorityFilter] = useState(undefined);
   const [activeTab, setActiveTab] = useState('all');
   const [dealers, setDealers] = useState([]);
+  const [staffUsers, setStaffUsers] = useState([]);
 
   const [showCreate, setShowCreate] = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
   const [form, setForm] = useState({
     dealer: '', orderNumber: '', category: '', description: '',
-    priority: 'medium', assignedTo: '',
+    priority: 'medium', assignedTo: undefined,
   });
 
   const [viewComplaint, setViewComplaint] = useState(null);
   const [viewLoading, setViewLoading] = useState(false);
   const [commandLoading, setCommandLoading] = useState(false);
 
+  // Assign modal state
+  const [assignTarget, setAssignTarget] = useState(null); // complaint object
+  const [assignForm, setAssignForm] = useState(emptyAssignForm);
+  const [assignLoading, setAssignLoading] = useState(false);
+
   useEffect(() => {
     crmService.getComplaintStats().then(r => { if (r.success) setStats(r.data); }).catch(() => {});
     masterService.getDealers({ limit: 200, status: 'active' })
       .then(r => { if (r.success) setDealers(r.data || []); }).catch(() => {});
+    userService.getUsers({ limit: 200, status: 'Active' })
+      .then(r => { if (r.success) setStaffUsers(r.data || r.users || []); }).catch(() => {});
   }, []);
 
   const fetchComplaints = useCallback(async (tabStatus) => {
@@ -71,8 +85,7 @@ const ComplaintDashboard = () => {
   }, [pagination.current, pagination.pageSize, search, statusFilter, priorityFilter]);
 
   useEffect(() => {
-    const tabStatus = activeTab === 'open' ? 'open' : activeTab === 'critical' ? undefined : undefined;
-    const tabPriority = activeTab === 'critical' ? 'critical' : undefined;
+    const tabStatus = activeTab === 'open' ? 'open' : undefined;
     fetchComplaints(tabStatus);
   }, [fetchComplaints, activeTab]);
 
@@ -81,11 +94,13 @@ const ComplaintDashboard = () => {
     if (!form.category) { message.error('Select category'); return; }
     setCreateLoading(true);
     try {
-      const res = await crmService.createComplaint(form);
+      const payload = { ...form };
+      if (!payload.assignedTo) delete payload.assignedTo;
+      const res = await crmService.createComplaint(payload);
       if (res.success) {
         message.success('Complaint registered');
         setShowCreate(false);
-        setForm({ dealer: '', orderNumber: '', category: '', description: '', priority: 'medium', assignedTo: '' });
+        setForm({ dealer: '', orderNumber: '', category: '', description: '', priority: 'medium', assignedTo: undefined });
         fetchComplaints();
         crmService.getComplaintStats().then(r => { if (r.success) setStats(r.data); }).catch(() => {});
       }
@@ -116,6 +131,44 @@ const ComplaintDashboard = () => {
     finally { setCommandLoading(false); }
   };
 
+  // ── Assign staff ──────────────────────────────────────────────────────────
+  const openAssign = (complaint) => {
+    setAssignTarget(complaint);
+    setAssignForm({
+      assignedTo: complaint.assignedTo?._id || complaint.assignedTo || undefined,
+      remarks: '',
+    });
+  };
+
+  const closeAssign = () => {
+    setAssignTarget(null);
+    setAssignForm(emptyAssignForm);
+  };
+
+  const handleAssign = async () => {
+    if (!assignForm.assignedTo) { message.error('Select a staff member to assign'); return; }
+    setAssignLoading(true);
+    try {
+      // Move open → acknowledged (or acknowledged → in_progress) with the chosen user
+      const targetStatus = assignTarget.status === 'acknowledged' ? 'in_progress' : 'acknowledged';
+      const res = await crmService.updateComplaintStatus(assignTarget._id, {
+        status: targetStatus,
+        assignedTo: assignForm.assignedTo,
+        remarks: assignForm.remarks.trim() || undefined,
+      });
+      if (res.success) {
+        message.success(`Complaint assigned and moved to "${targetStatus.replace(/_/g, ' ')}"`);
+        closeAssign();
+        fetchComplaints();
+        crmService.getComplaintStats().then(r => { if (r.success) setStats(r.data); }).catch(() => {});
+        // Refresh view modal if it's open for this complaint
+        if (viewComplaint?._id === assignTarget._id) await openView(assignTarget._id);
+      }
+    } catch (err) { message.error(err.message); }
+    finally { setAssignLoading(false); }
+  };
+  // ─────────────────────────────────────────────────────────────────────────
+
   const columns = [
     { title: 'Complaint #', dataIndex: 'complaintNumber', width: 130,
       render: v => <span className="font-mono text-xs text-red-600 font-medium">{v}</span> },
@@ -129,15 +182,26 @@ const ComplaintDashboard = () => {
       render: v => <Tag color={CATEGORY_COLORS[v] || 'default'}>{v?.replace(/_/g, ' ')}</Tag> },
     { title: 'Priority', dataIndex: 'priority', width: 90,
       render: v => <Tag color={PRIORITY_COLORS[v] || 'default'}>{v}</Tag> },
-    { title: 'Status', dataIndex: 'status', width: 110,
+    { title: 'Status', dataIndex: 'status', width: 120,
       render: s => <Tag color={STATUS_COLORS[s] || 'default'}>{s?.replace(/_/g, ' ')}</Tag> },
-    { title: 'Assigned', dataIndex: 'assignedToName', width: 110,
-      render: v => <span className="text-xs">{v || '—'}</span> },
-    { title: 'Actions', width: 160,
+    { title: 'Assigned', dataIndex: 'assignedToName', width: 120,
+      render: v => <span className="text-xs">{v || <span className="text-gray-400">—</span>}</span> },
+    { title: 'Actions', width: 200,
       render: (_, r) => (
         <Space size="small">
           <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-500"
             onClick={() => openView(r._id)} />
+          {/* Assign button — visible for open and acknowledged complaints */}
+          {['open', 'acknowledged'].includes(r.status) && (
+            <Button
+              size="small"
+              icon={<UserAddOutlined />}
+              onClick={() => openAssign(r)}
+              className="text-indigo-600 border-indigo-300"
+            >
+              Assign
+            </Button>
+          )}
           {['open', 'acknowledged', 'in_progress'].includes(r.status) && (
             <Button size="small" icon={<SendOutlined />} loading={commandLoading}
               disabled={!r.invoice || !(r.products || []).every(item => item.invoiceItem)}
@@ -154,7 +218,7 @@ const ComplaintDashboard = () => {
     );
     return (
       <Table columns={columns} dataSource={filterStatus || filterPriority ? filtered : complaints}
-        rowKey="_id" loading={loading} size="middle" scroll={{ x: 1100 }}
+        rowKey="_id" loading={loading} size="middle" scroll={{ x: 1200 }}
         pagination={{ ...pagination, showSizeChanger: true, showTotal: (t, r) => `${r[0]}-${r[1]} of ${t}` }}
         onChange={pag => setPagination(p => ({ ...p, current: pag.current, pageSize: pag.pageSize }))} />
     );
@@ -167,6 +231,8 @@ const ComplaintDashboard = () => {
     { key: 'critical', label: <span>Critical <Badge count={stats.critical || 0} size="small" color="red" /></span>,
       children: <ComplaintTable filterPriority="critical" /> },
   ];
+
+  const staffOptions = staffUsers.map(u => ({ value: u._id, label: u.name }));
 
   return (
     <div>
@@ -208,7 +274,7 @@ const ComplaintDashboard = () => {
           <Select placeholder="Priority" allowClear value={priorityFilter} onChange={v => setPriorityFilter(v)} className="w-32"
             options={PRIORITY_OPTIONS} />
           <Button onClick={() => { setSearch(''); setStatusFilter(undefined); setPriorityFilter(undefined); }}>Reset</Button>
-        <Button icon={<ReloadOutlined />} onClick={() => { fetchComplaints(); }}>Refresh</Button>
+          <Button icon={<ReloadOutlined />} onClick={() => { fetchComplaints(); }}>Refresh</Button>
         </div>
       </div>
 
@@ -216,7 +282,7 @@ const ComplaintDashboard = () => {
         <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} className="px-4 pt-2" />
       </div>
 
-      {/* Create Complaint Modal */}
+      {/* ── New Complaint Modal ── */}
       <Modal title="New Complaint" open={showCreate} onCancel={() => setShowCreate(false)}
         onOk={handleCreate} confirmLoading={createLoading} okText="Register Complaint" width={580} destroyOnHidden>
         <div className="space-y-3 mt-4">
@@ -239,17 +305,109 @@ const ComplaintDashboard = () => {
             <div><label className="text-xs text-gray-500 block mb-1">Priority</label>
               <Select className="w-full" value={form.priority} onChange={v => setForm(f => ({ ...f, priority: v }))}
                 options={PRIORITY_OPTIONS} /></div>
-            <div><label className="text-xs text-gray-500 block mb-1">Assigned To</label>
-              <Input value={form.assignedTo} onChange={e => setForm(f => ({ ...f, assignedTo: e.target.value }))} placeholder="Staff name / ID" /></div>
+            <div>
+              <label className="text-xs text-gray-500 block mb-1">Assigned To</label>
+              <Select
+                className="w-full"
+                showSearch
+                optionFilterProp="label"
+                placeholder="Select staff member..."
+                value={form.assignedTo || undefined}
+                onChange={v => setForm(f => ({ ...f, assignedTo: v }))}
+                allowClear
+                options={staffOptions}
+              />
+            </div>
           </div>
         </div>
       </Modal>
 
-      {/* View Complaint Modal */}
+      {/* ── Assign Staff Modal ── */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2">
+            <UserAddOutlined className="text-indigo-500" />
+            <span>Assign Staff</span>
+            {assignTarget && (
+              <Tag color="red" className="ml-1 font-mono text-xs">{assignTarget.complaintNumber}</Tag>
+            )}
+          </div>
+        }
+        open={!!assignTarget}
+        onCancel={closeAssign}
+        onOk={handleAssign}
+        confirmLoading={assignLoading}
+        okText="Assign & Acknowledge"
+        width={460}
+        destroyOnHidden
+      >
+        {assignTarget && (
+          <div className="space-y-4 mt-4">
+            {/* Complaint summary */}
+            <div className="bg-gray-50 rounded-lg p-3 text-xs text-gray-600 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-gray-400">Dealer</span>
+                <span className="font-medium">{assignTarget.dealerName || '—'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Category</span>
+                <span className="font-medium capitalize">{assignTarget.category?.replace(/_/g, ' ') || '—'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Current status</span>
+                <Tag color={STATUS_COLORS[assignTarget.status] || 'default'} className="text-xs">
+                  {assignTarget.status?.replace(/_/g, ' ')}
+                </Tag>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Will move to</span>
+                <Tag color="blue" className="text-xs">
+                  {assignTarget.status === 'acknowledged' ? 'in progress' : 'acknowledged'}
+                </Tag>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs text-gray-500 block mb-1">Staff member *</label>
+              <Select
+                className="w-full"
+                showSearch
+                optionFilterProp="label"
+                placeholder="Search and select staff..."
+                value={assignForm.assignedTo}
+                onChange={v => setAssignForm(f => ({ ...f, assignedTo: v }))}
+                allowClear
+                options={staffOptions}
+              />
+            </div>
+
+            <div>
+              <label className="text-xs text-gray-500 block mb-1">Remarks (optional)</label>
+              <Input.TextArea
+                rows={2}
+                value={assignForm.remarks}
+                onChange={e => setAssignForm(f => ({ ...f, remarks: e.target.value }))}
+                placeholder="Any notes for the assignee..."
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ── View Complaint Modal ── */}
       {viewComplaint && (
         <Modal title={`Complaint: ${viewComplaint.complaintNumber || '...'}`} open
           onCancel={() => setViewComplaint(null)}
-          footer={<Button onClick={() => setViewComplaint(null)}>Close</Button>}
+          footer={
+            <Space>
+              {['open', 'acknowledged'].includes(viewComplaint.status) && !viewLoading && (
+                <Button icon={<UserAddOutlined />} onClick={() => { setViewComplaint(null); openAssign(viewComplaint); }}>
+                  Assign Staff
+                </Button>
+              )}
+              <Button onClick={() => setViewComplaint(null)}>Close</Button>
+            </Space>
+          }
           width={680}>
           {viewLoading ? <div className="py-8 text-center text-gray-400">Loading...</div> : (
             <div className="space-y-3 mt-3 text-sm">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  App as AntdApp, Button, Card, Col, Form, Input, Modal, Popconfirm, Row, Select, Space,
+  Alert, App as AntdApp, Button, Card, Col, Form, Input, Modal, Popconfirm, Row, Select, Space,
   Statistic, Switch, Table, Tag, Tooltip,
 } from 'antd';
 import {
@@ -10,7 +10,7 @@ import {
 import RecordDetailModal from '../../components/RecordDetailModal.jsx';
 import GoogleAddressInput from '../../components/GoogleAddressInput.jsx';
 import masterService from '../../services/masterService.js';
-import { GST_STATES, normalizeGstin } from '../../utils/gstin.js';
+import { GST_STATES, derivePan, gstinFormRule, gstStateName, isValidGstin, normalizeGstin, normalizeGstinInput } from '../../utils/gstin.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 const initialValues = { status: 'active', isDefault: false };
@@ -317,28 +317,50 @@ const CompanyPage = () => {
       />
 
       <Modal
-        title={editing ? 'Edit Company' : 'Add Company'}
+        title={
+          <div className="flex items-center gap-2">
+            <BankOutlined className="text-[#FF5F03]" />
+            <span>{editing ? 'Edit Company' : 'Add Company'}</span>
+          </div>
+        }
         open={open}
         onCancel={closeModal}
         onOk={save}
         okText={editing ? 'Update' : 'Create'}
         confirmLoading={saving}
-        width={760}
+        width={800}
         centered
         destroyOnHidden
-        // `src/index.css` forces `.ant-modal-body { overflow: visible !important }`
-        // app-wide. The `company-modal` class opts this body back into scrolling
-        // (see index.css) so the long form cannot paint over the footer.
         className="company-modal"
-        styles={{ body: { maxHeight: '58vh', paddingRight: 8 } }}
+        styles={{ body: { maxHeight: '68vh', overflowY: 'auto', paddingRight: 8 } }}
       >
         <Form
           form={form}
           layout="vertical"
           initialValues={initialValues}
-          className="mt-2 [&_.ant-form-item]:mb-4"
+          className="mt-3 [&_.ant-form-item]:mb-4"
         >
-          <div className="text-sm font-semibold text-gray-700 mb-2">Legal identity</div>
+          {/* ── Primary Company ───────────────────────────────────────── */}
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-5">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex-1">
+                <div className="flex items-center gap-2 mb-1">
+                  <StarFilled className="text-amber-500" />
+                  <span className="text-sm font-semibold text-amber-800">Primary Company</span>
+                </div>
+                <p className="text-xs text-amber-700 leading-relaxed">
+                  The primary company appears as the default seller on all documents (invoices, POs, letters).
+                  Enabling this will demote any other company that is currently primary.
+                </p>
+              </div>
+              <Form.Item name="isDefault" valuePropName="checked" className="!mb-0 shrink-0">
+                <Switch checkedChildren="Yes — Primary" unCheckedChildren="No" />
+              </Form.Item>
+            </div>
+          </div>
+
+          {/* ── Legal identity ───────────────────────────────────────── */}
+          <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Legal Identity</div>
           <Row gutter={16}>
             <Col xs={24} md={14}>
               <Form.Item
@@ -353,7 +375,7 @@ const CompanyPage = () => {
             <Col xs={24} md={10}>
               <Form.Item
                 name="tradeName"
-                label="Company Trade Name"
+                label="Trade Name"
                 tooltip="Brand name the business is known by. Leave blank if it matches the legal name."
                 rules={[{ max: 200 }]}
               >
@@ -361,17 +383,43 @@ const CompanyPage = () => {
               </Form.Item>
             </Col>
           </Row>
+          <Row gutter={16}>
+            <Col xs={12} md={8}>
+              <Form.Item name="status" label="Status">
+                <Select options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
 
-          <div className="text-sm font-semibold text-gray-700 mb-2">GST registration</div>
+          {/* ── GST registration ─────────────────────────────────────── */}
+          <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 mt-1">GST Registration</div>
           <Row gutter={16}>
             <Col xs={24} md={12}>
               <Form.Item
                 name="gstin"
                 label="GST Number"
-                normalize={(value) => normalizeGstin(value).slice(0, 15)}
-                rules={[{ required: true, message: 'GST number is required' }]}
+                normalize={normalizeGstinInput}
+                rules={[{ required: true, message: 'GST number is required' }, gstinFormRule({ required: true })]}
+                tooltip="15-character GST registration number. PAN, state and state code are auto-filled when a valid number is entered."
               >
-                <Input placeholder="e.g. 29ABCDE1234F1Z5" maxLength={15} className="font-mono uppercase" />
+                <Input
+                  placeholder="e.g. 29ABCDE1234F1Z5"
+                  maxLength={15}
+                  className="font-mono uppercase"
+                  onChange={(e) => {
+                    const val = normalizeGstin(e.target.value);
+                    if (isValidGstin(val)) {
+                      const stateCode = val.slice(0, 2);
+                      const stateName = gstStateName(stateCode);
+                      const pan = derivePan(val);
+                      form.setFieldsValue({
+                        stateCode,
+                        ...(stateName ? { state: stateName } : {}),
+                        ...(pan ? { pan } : {}),
+                      });
+                    }
+                  }}
+                />
               </Form.Item>
             </Col>
             <Col xs={12} md={6}>
@@ -379,58 +427,63 @@ const CompanyPage = () => {
                 name="pan"
                 label="PAN"
                 normalize={(value) => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)}
+                tooltip="Auto-filled from the GST number. Editable."
               >
                 <Input placeholder="e.g. ABCDE1234F" maxLength={10} className="font-mono uppercase" />
               </Form.Item>
             </Col>
             <Col xs={12} md={6}>
+              <Form.Item
+                name="stateCode"
+                label="State Code"
+                tooltip="2-digit GST state code — auto-filled from the GST number and state."
+              >
+                <Input placeholder="e.g. 29" maxLength={2} className="font-mono" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
               <Form.Item name="state" label="State">
                 <Select
                   showSearch
                   allowClear
                   placeholder="Select state"
                   optionFilterProp="label"
-                  options={GST_STATES.map((state) => ({ value: state.name, label: state.name }))}
+                  options={GST_STATES.map((s) => ({ value: s.name, label: `${s.name} (${s.code})` }))}
+                  onChange={(stateName) => {
+                    const found = GST_STATES.find((s) => s.name === stateName);
+                    if (found) form.setFieldsValue({ stateCode: found.code });
+                    else form.setFieldsValue({ stateCode: '' });
+                  }}
                 />
               </Form.Item>
             </Col>
           </Row>
 
-          <div className="text-sm font-semibold text-gray-700 mb-2">Address & contact (optional)</div>
+          {/* ── Address & contact ────────────────────────────────────── */}
+          <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 mt-1">Address & Contact</div>
           <Form.Item name="address" label="Registered Address">
             <GoogleAddressInput
               placeholder="Start typing address for suggestions..."
               onPlaceSelected={(place) => {
                 if (place.city) form.setFieldsValue({ city: place.city });
-                if (place.state) form.setFieldsValue({ state: place.state });
                 if (place.pinCode) form.setFieldsValue({ pinCode: place.pinCode });
+                if (place.state) {
+                  const found = GST_STATES.find((s) => s.name === place.state);
+                  form.setFieldsValue({
+                    state: place.state,
+                    ...(found ? { stateCode: found.code } : {}),
+                  });
+                }
               }}
             />
           </Form.Item>
-          {/* Four short fields share one row so the form stays short enough to sit
-              clear of the modal footer on laptop heights. */}
           <Row gutter={16}>
-            <Col xs={12} md={7}><Form.Item name="city" label="City"><Input /></Form.Item></Col>
-            <Col xs={12} md={5}><Form.Item name="pinCode" label="PIN Code" rules={[{ pattern: /^[0-9]{0,6}$/, message: 'PIN code must be 6 digits' }]}><Input maxLength={6} /></Form.Item></Col>
+            <Col xs={12} md={8}><Form.Item name="city" label="City"><Input /></Form.Item></Col>
+            <Col xs={12} md={4}><Form.Item name="pinCode" label="PIN Code" rules={[{ pattern: /^[0-9]{0,6}$/, message: 'Must be 6 digits' }]}><Input maxLength={6} /></Form.Item></Col>
             <Col xs={12} md={6}><Form.Item name="phone" label="Phone"><Input maxLength={15} /></Form.Item></Col>
             <Col xs={12} md={6}><Form.Item name="email" label="Email" rules={[{ type: 'email', message: 'Enter a valid email' }]}><Input /></Form.Item></Col>
-          </Row>
-          <Row gutter={16}>
-            <Col xs={12} md={8}>
-              <Form.Item name="status" label="Status">
-                <Select options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} />
-              </Form.Item>
-            </Col>
-            <Col xs={12} md={8}>
-              <Form.Item
-                name="isDefault"
-                label="Primary company"
-                valuePropName="checked"
-                tooltip="The primary company is used as the default seller identity on documents."
-              >
-                <Switch checkedChildren="Yes" unCheckedChildren="No" />
-              </Form.Item>
-            </Col>
           </Row>
         </Form>
       </Modal>

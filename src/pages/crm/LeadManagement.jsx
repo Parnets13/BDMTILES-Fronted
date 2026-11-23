@@ -13,6 +13,7 @@ import { BsPersonCheck, BsPersonX, BsLightning, BsChatDots } from 'react-icons/b
 import { FiTarget, FiTrendingUp } from 'react-icons/fi';
 import dayjs from 'dayjs';
 import crmService from '../../services/crmService.js';
+import masterService from '../../services/masterService.js';
 import api from '../../config/api.js';
 import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 import { useConfirm } from '../../components/ConfirmModal.jsx';
@@ -62,6 +63,8 @@ const LeadManagement = () => {
 
   // SE Status panel
   const [salesExecutives, setSalesExecutives] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [companies, setCompanies] = useState([]);
 
   // Modals
   const [showCreate, setShowCreate] = useState(false);
@@ -70,6 +73,9 @@ const LeadManagement = () => {
   const [selectedSE, setSelectedSE] = useState('');
   const [overrideAvailability, setOverrideAvailability] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
+  // Branch & company filter state inside assign modal
+  const [assignFilterBranches, setAssignFilterBranches] = useState([]);
+  const [assignFilterCompanies, setAssignFilterCompanies] = useState([]);
   const [streamState, setStreamState] = useState('connecting');
   // Track the last lead that was closed so we can surface a summary banner
   const [lastClosed, setLastClosed] = useState(null);
@@ -113,6 +119,13 @@ const LeadManagement = () => {
 
   useEffect(() => { fetchLeads(); }, [fetchLeads]);
   useEffect(() => { fetchStats(); if (canAssign) fetchSEStatus(); }, [canAssign]);
+  useEffect(() => {
+    if (!canAssign) return;
+    masterService.getBranches({ limit: 200, status: 'active' })
+      .then(r => { if (r.success) setBranches(r.data || []); }).catch(() => {});
+    masterService.getCompanies({ limit: 200, status: 'active' })
+      .then(r => { if (r.success) setCompanies(r.data || []); }).catch(() => {});
+  }, [canAssign]);
 
   // Authenticated fetch-stream first; polling remains a safe fallback.
   useEffect(() => subscribeToLeadEvents({
@@ -153,6 +166,7 @@ const LeadManagement = () => {
       if (res.success) {
         message.success(res.message || 'Lead assigned!');
         setAssignModal(null); setSelectedSE(''); setOverrideAvailability(false); setOverrideReason('');
+        setAssignFilterBranches([]); setAssignFilterCompanies([]);
         fetchLeads(); fetchStats(); fetchSEStatus();
       }
     } catch (err) { alertModal('Assign Failed', err.message, 'error'); }
@@ -217,7 +231,7 @@ const LeadManagement = () => {
       <Space size="small">
         <Tooltip title="View"><Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-500" onClick={() => loadLeadDetail(r._id)} /></Tooltip>
         {canAssign && !['won', 'lost'].includes(r.status) && r.status !== 'draft' && (
-          <Tooltip title={r.assignedTo ? 'Reassign lead' : 'Assign to SE'}><Button type="text" size="small" icon={<UserAddOutlined />} className="text-orange-500" onClick={() => { setAssignModal(r); setSelectedSE(''); setOverrideAvailability(false); setOverrideReason(''); }} /></Tooltip>
+          <Tooltip title={r.assignedTo ? 'Reassign lead' : 'Assign to SE'}><Button type="text" size="small" icon={<UserAddOutlined />} className="text-orange-500" onClick={() => { setAssignModal(r); setSelectedSE(''); setOverrideAvailability(false); setOverrideReason(''); setAssignFilterBranches([]); setAssignFilterCompanies([]); }} /></Tooltip>
         )}
         {r.status === 'draft' && canCreate && (
           <Tooltip title="Publish draft into pipeline">
@@ -250,6 +264,30 @@ const LeadManagement = () => {
   }, [activeBranchId, loadLeadDetail]);
 
   const selectedExecutive = salesExecutives.find(se => se._id === selectedSE);
+
+  // Filter SEs in the assign modal by the selected branches / companies.
+  // Branches hold a companies[] array, so company → branch mapping is derived client-side.
+  const filteredSalesExecutives = (() => {
+    if (!assignFilterBranches.length && !assignFilterCompanies.length) return salesExecutives;
+    // Collect the set of branch IDs whose companies overlap with the selected company filter.
+    const branchesMatchingCompanies = assignFilterCompanies.length
+      ? new Set(branches.filter(b => b.companies?.some(c => assignFilterCompanies.includes(String(c._id || c)))).map(b => String(b._id)))
+      : null;
+    return salesExecutives.filter(se => {
+      const seBranchIds = (se.assignedRegions || []).concat(se.assignedBranches || []).map(String);
+      // Branch filter: at least one of the SE's branches must be in the selected list.
+      if (assignFilterBranches.length) {
+        const matchesBranch = assignFilterBranches.some(bId => seBranchIds.includes(bId));
+        if (!matchesBranch) return false;
+      }
+      // Company filter: at least one of the SE's branches must belong to a selected company.
+      if (branchesMatchingCompanies) {
+        const matchesCompany = seBranchIds.some(bId => branchesMatchingCompanies.has(bId));
+        if (!matchesCompany) return false;
+      }
+      return true;
+    });
+  })();
 
   // ═══════════════════════════════════
   // RENDER
@@ -360,15 +398,61 @@ const LeadManagement = () => {
       </div>
 
       {/* ═══════════════════════════════ ASSIGN MODAL ═══════════════════════════════ */}
-      <Modal title={`${assignModal?.assignedTo ? 'Reassign' : 'Assign'} Lead — ${assignModal?.leadNumber || ''}`} open={!!assignModal} onCancel={() => setAssignModal(null)}
+      <Modal title={`${assignModal?.assignedTo ? 'Reassign' : 'Assign'} Lead — ${assignModal?.leadNumber || ''}`} open={!!assignModal} onCancel={() => { setAssignModal(null); setAssignFilterBranches([]); setAssignFilterCompanies([]); }}
         onOk={handleAssign} okText={assignModal?.assignedTo ? 'Reassign' : 'Assign'}
-        okButtonProps={{ disabled: !selectedSE || (!!selectedExecutive && !selectedExecutive.canAssign && (!overrideAvailability || !overrideReason.trim())) }} width={720}>
+        okButtonProps={{ disabled: !selectedSE || (!!selectedExecutive && !selectedExecutive.canAssign && (!overrideAvailability || !overrideReason.trim())) }} width={760}>
         {assignModal && (
           <div className="space-y-3 mt-3">
+            {/* Lead summary */}
             <div className="bg-gray-50 p-3 rounded border">
               <div className="font-medium">{assignModal.name} — {assignModal.phone}</div>
               <div className="text-xs text-gray-500">Version {assignModal.assignmentVersion || 0} · {assignModal.assignmentStatus} · Est. ₹{assignModal.estimatedValue || 0}</div>
             </div>
+
+            {/* ── Branch & Company filters ── */}
+            <div className="bg-indigo-50 border border-indigo-100 rounded-lg p-3 space-y-2">
+              <div className="text-xs font-semibold text-indigo-700 mb-1">Filter Sales Executives by Branch / Company</div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-gray-500 block mb-1">Company</label>
+                  <Select
+                    mode="multiple"
+                    className="w-full"
+                    placeholder="All companies"
+                    allowClear
+                    maxTagCount="responsive"
+                    value={assignFilterCompanies}
+                    onChange={v => { setAssignFilterCompanies(v); setSelectedSE(''); }}
+                    options={companies.map(c => ({
+                      value: String(c._id),
+                      label: c.tradeName || c.legalName,
+                    }))}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500 block mb-1">Branch</label>
+                  <Select
+                    mode="multiple"
+                    className="w-full"
+                    placeholder="All branches"
+                    allowClear
+                    maxTagCount="responsive"
+                    value={assignFilterBranches}
+                    onChange={v => { setAssignFilterBranches(v); setSelectedSE(''); }}
+                    options={branches.map(b => ({
+                      value: String(b._id),
+                      label: `${b.name}${b.branchCode ? ` (${b.branchCode})` : ''}`,
+                    }))}
+                  />
+                </div>
+              </div>
+              {(assignFilterBranches.length > 0 || assignFilterCompanies.length > 0) && (
+                <div className="text-[10px] text-indigo-500">
+                  Showing {filteredSalesExecutives.length} of {salesExecutives.length} executives matching the selected filter
+                </div>
+              )}
+            </div>
+
             <Checkbox checked={overrideAvailability} onChange={event => { setOverrideAvailability(event.target.checked); setSelectedSE(''); }}>
               Authorized availability/workload override
             </Checkbox>
@@ -377,7 +461,7 @@ const LeadManagement = () => {
               <Select showSearch className="w-full" size="large" value={selectedSE || undefined}
                 placeholder="Choose SE to assign..." optionFilterProp="label"
                 onChange={v => setSelectedSE(v)}
-                options={salesExecutives.map(se => ({
+                options={filteredSalesExecutives.map(se => ({
                   value: se._id,
                   label: `${se.name} · ${se.availability || 'offline'} · ${se.activeLeads}/${se.workloadLimit} active`,
                   disabled: !se.canAssign && !overrideAvailability,

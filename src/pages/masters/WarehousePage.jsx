@@ -32,7 +32,7 @@ const STATES = [
 const empty = () => ({
   name: '', type: 'main', address: '', city: '', state: '', pinCode: '',
   region: undefined, managerName: '', managerPhone: '', email: '',
-  capacity: '', status: 'active',
+  capacity: '', status: 'active', companies: [],
 });
 
 const WarehousePage = () => {
@@ -43,6 +43,7 @@ const WarehousePage = () => {
   const [statusFilter, setStatusFilter] = useState(undefined);
   const [regionFilter, setRegionFilter] = useState(undefined);
   const [regions, setRegions] = useState([]);
+  const [companyOptions, setCompanyOptions] = useState([]);
 
   // Modal
   const [showModal, setShowModal] = useState(false);
@@ -84,8 +85,32 @@ const WarehousePage = () => {
     }).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    masterService.getCompanies({ limit: 200 })
+      .then(r => {
+        if (r.success) setCompanyOptions((r.data || []).map(c => ({
+          value: c._id,
+          label: `${c.legalName}${c.tradeName ? ` (${c.tradeName})` : ''} · ${c.gstin}`,
+          searchText: `${c.legalName} ${c.tradeName || ''} ${c.gstin}`,
+          legalName: c.legalName,
+          tradeName: c.tradeName,
+          gstin: c.gstin,
+          inactive: c.status === 'inactive',
+        })));
+      }).catch(() => {});
+  }, []);
+
   const openCreate = () => { setEditing(null); setForm(empty()); setShowModal(true); };
-  const openEdit   = (w) => { setEditing(w); setForm({ ...w, region: w.region?._id || w.region }); setShowModal(true); };
+  const openEdit   = (w) => {
+    setEditing(w);
+    setForm({
+      ...w,
+      region: w.region?._id || w.region,
+      // API returns populated company documents; the multiselect needs plain ids.
+      companies: (w.companies || []).map(c => c?._id || c).filter(Boolean),
+    });
+    setShowModal(true);
+  };
   const closeModal = () => { setShowModal(false); setEditing(null); setForm(empty()); };
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -141,6 +166,19 @@ const WarehousePage = () => {
     {
       title: 'Region', key: 'region', width: 120,
       render: (_, r) => r.region?.name || <span className="text-gray-400">—</span>,
+    },
+    {
+      title: 'Companies', key: 'companies', width: 110,
+      render: (_, r) => {
+        const list = r.companies || [];
+        if (!list.length) return <span className="text-gray-400">—</span>;
+        const names = list.map(c => c?.tradeName || c?.legalName).filter(Boolean).join(', ');
+        return (
+          <Tooltip title={names}>
+            <Tag color="blue">{list.length}</Tag>
+          </Tooltip>
+        );
+      },
     },
     {
       title: 'Manager', key: 'mgr', width: 160,
@@ -259,6 +297,19 @@ const WarehousePage = () => {
             ],
           },
           {
+            title: 'Companies',
+            fields: [
+              {
+                label: 'Linked companies',
+                span: 3,
+                type: 'list',
+                value: (viewRecord.companies || [])
+                  .map(c => c?.tradeName ? `${c.legalName} (${c.tradeName})` : c?.legalName)
+                  .filter(Boolean),
+              },
+            ],
+          },
+          {
             title: 'Location',
             fields: [
               { label: 'Address', value: viewRecord.address, span: 3 },
@@ -291,6 +342,35 @@ const WarehousePage = () => {
         width={860} destroyOnHidden
       >
         <div className="mt-4 space-y-4">
+
+          {/* Company mapping — first field so context is set before other details */}
+          <div>
+            <label className="text-xs font-medium text-gray-600 block mb-1">
+              Companies <span className="text-gray-400 font-normal">(select which companies operate from this warehouse)</span>
+            </label>
+            <Select
+              mode="multiple"
+              className="w-full"
+              showSearch
+              allowClear
+              optionFilterProp="searchText"
+              placeholder="Select one or more companies…"
+              maxTagCount="responsive"
+              value={form.companies}
+              onChange={v => set('companies', v)}
+              options={companyOptions}
+              optionRender={(option) => (
+                <div className="leading-tight">
+                  <div className="text-sm text-gray-800">{option.data.legalName}{option.data.tradeName ? ` (${option.data.tradeName})` : ''}</div>
+                  <div className="text-xs text-gray-500">
+                    {option.data.gstin}
+                    {option.data.inactive ? ' · inactive' : ''}
+                  </div>
+                </div>
+              )}
+            />
+          </div>
+
           {/* Row 1 */}
           <Row gutter={16}>
             <Col span={16}>

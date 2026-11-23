@@ -42,6 +42,7 @@ const crmService = {
   verifyComplaintWarehouse: (id, data) => api.patch(`/complaints/${id}/warehouse-verify`, data),
   getFinanceComplaintQueue: () => api.get('/complaints/pending-finance'),
   reviewComplaintFinance: (id, data) => api.patch(`/complaints/${id}/finance-review`, data),
+  updateComplaintStatus: (id, data) => api.patch(`/complaints/${id}/status`, data),
 
   // Dispatch
   getDispatches: (params) => api.get('/dispatch', { params }),

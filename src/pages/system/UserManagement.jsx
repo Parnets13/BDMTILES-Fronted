@@ -74,6 +74,12 @@ const FALLBACK_ROLE_INFO = {
     color: '#1677ff',
     rank: 45,
   },
+  receptionist: {
+    name: 'Receptionist',
+    description: 'Register walk-in leads, assign Sales Executives, manage lead lifecycle',
+    color: '#06b6d4',
+    rank: 25,
+  },
 };
 const FALLBACK_ROLE_PERMISSIONS = {
   supervisor: [
@@ -81,6 +87,12 @@ const FALLBACK_ROLE_PERMISSIONS = {
     'picking.management', 'sorting.management', 'dispatch.management', 'dispatch.verify',
     'delivery.view', 'delivery.assignment', 'delivery.execute', 'delivery.verify',
     'delivery.complete', 'delivery.fail',
+  ],
+  receptionist: [
+    'dashboard.view', 'notification.inbox',
+    'lead.view', 'lead.create', 'lead.update', 'lead.assign',
+    'lead.followup', 'lead.delete', 'followup.management',
+    'complaint.management',
   ],
 };
 

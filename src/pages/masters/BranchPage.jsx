@@ -69,6 +69,7 @@ const BranchPage = () => {
           legalName: company.legalName,
           tradeName: company.tradeName,
           gstin: company.gstin,
+          pan: company.pan,
           inactive: company.status === 'inactive',
         })));
       })
@@ -330,6 +331,46 @@ const BranchPage = () => {
 
       <Modal title={editing ? 'Edit Branch' : 'Add Branch'} open={open} onCancel={() => setOpen(false)} onOk={save} confirmLoading={saving} width={900} destroyOnHidden>
         <Form form={form} layout="vertical" initialValues={initialValues} className="mt-4">
+
+          {/* ── Company selection first — GST & PAN autofill from a single-company selection ── */}
+          <Form.Item
+            name="companies"
+            label="Companies"
+            tooltip="Companies registered under this branch. More than one can trade from the same branch."
+            extra="Selecting a single company auto-fills GSTIN and PAN. You can override them below."
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="searchText"
+              placeholder="Select one or more companies…"
+              maxTagCount="responsive"
+              options={companyOptions}
+              onChange={(selectedIds) => {
+                if (selectedIds.length === 1) {
+                  const company = companyOptions.find((opt) => opt.value === selectedIds[0]);
+                  if (company) {
+                    form.setFieldsValue({
+                      gstin: company.gstin || '',
+                      pan: company.pan || '',
+                    });
+                  }
+                }
+              }}
+              optionRender={(option) => (
+                <div className="leading-tight">
+                  <div className="text-sm text-gray-800">{option.data.legalName}</div>
+                  <div className="text-xs text-gray-500">
+                    {option.data.tradeName ? `Trade name: ${option.data.tradeName} · ` : ''}
+                    {option.data.gstin}
+                    {option.data.inactive ? ' · inactive' : ''}
+                  </div>
+                </div>
+              )}
+            />
+          </Form.Item>
+
           <Row gutter={16}>
             <Col span={8}><Form.Item name="branchCode" label="Branch Code" rules={[{ required: true }]}><Input placeholder="BLR" /></Form.Item></Col>
             <Col span={16}><Form.Item name="name" label="Branch Name" rules={[{ required: true }]}><Input placeholder="Bengaluru Branch" /></Form.Item></Col>
@@ -345,38 +386,21 @@ const BranchPage = () => {
                 label="GSTIN"
                 normalize={normalizeGstinInput}
                 rules={[gstinFormRule()]}
+                tooltip="Auto-filled from the selected company when only one is chosen. Editable."
               >
                 <Input placeholder="e.g. 29ABCDE1234F1Z5" maxLength={15} className="font-mono uppercase" />
               </Form.Item>
             </Col>
-            <Col span={12}><Form.Item name="pan" label="PAN"><Input maxLength={10} /></Form.Item></Col>
+            <Col span={12}>
+              <Form.Item
+                name="pan"
+                label="PAN"
+                tooltip="Auto-filled from the selected company when only one is chosen. Editable."
+              >
+                <Input maxLength={10} className="font-mono uppercase" />
+              </Form.Item>
+            </Col>
           </Row>
-          <Form.Item
-            name="companies"
-            label="Companies"
-            tooltip="Companies registered under this branch. More than one can trade from the same branch."
-            extra="Pick every company that bills or trades from this branch."
-          >
-            <Select
-              mode="multiple"
-              allowClear
-              showSearch
-              optionFilterProp="searchText"
-              placeholder="Select companies"
-              maxTagCount="responsive"
-              options={companyOptions}
-              optionRender={(option) => (
-                <div className="leading-tight">
-                  <div className="text-sm text-gray-800">{option.data.legalName}</div>
-                  <div className="text-xs text-gray-500">
-                    {option.data.tradeName ? `Trade name: ${option.data.tradeName} · ` : ''}
-                    {option.data.gstin}
-                    {option.data.inactive ? ' · inactive' : ''}
-                  </div>
-                </div>
-              )}
-            />
-          </Form.Item>
           <Form.Item name="address" label="Address">
             <GoogleAddressInput
               placeholder="Start typing address for suggestions..."

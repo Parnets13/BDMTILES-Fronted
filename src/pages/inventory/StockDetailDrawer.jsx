@@ -49,19 +49,59 @@ const movementClass = movement => {
   return { label: 'Reclassification', color: 'purple' };
 };
 
-const QuantityGrid = ({ values = {}, prefix = '', unit = 'Unit' }) => (
-  <Row gutter={[8, 8]}>
-    {BUCKETS.map(bucket => (
-      <Col xs={12} sm={8} lg={6} key={bucket}>
-        <Card size="small">
-          <Tooltip title={BUCKET_HELP[bucket]}>
-            <div className="text-xs text-gray-500 cursor-help">{prefix}{BUCKET_LABELS[bucket]}</div>
-          </Tooltip>
-          <div className="text-lg font-semibold">{numberText(values?.[bucket])} <span className="text-xs font-normal text-gray-400">{unit}</span></div>
-        </Card>
-      </Col>
-    ))}
-  </Row>
+const PRIMARY_BUCKETS = ['totalQty', 'availableQty', 'reservedQty', 'sampleQty', 'transitQty'];
+const SECONDARY_BUCKETS = ['blockedQty', 'damagedQty', 'shortQty'];
+const PRIMARY_BUCKET_CONFIG = {
+  totalQty:    { label: 'Physical',   color: '#0F2B5B', accent: '#e8f0fb' },
+  availableQty:{ label: 'Available',  color: '#389E0D', accent: '#f0faf0' },
+  reservedQty: { label: 'Reserved',   color: '#d46b08', accent: '#fff7e6' },
+  sampleQty:   { label: 'Sample',     color: '#722ed1', accent: '#f9f0ff' },
+  transitQty:  { label: 'In-Transit', color: '#08979c', accent: '#e6fffb' },
+};
+
+const QuantityGrid = ({ values = {}, unit = 'Unit' }) => (
+  <div className="space-y-3">
+    {/* Primary 5 buckets — prominent */}
+    <Row gutter={[8, 8]}>
+      {PRIMARY_BUCKETS.map(bucket => {
+        const cfg = PRIMARY_BUCKET_CONFIG[bucket];
+        return (
+          <Col xs={12} sm={8} lg={24 / 5} key={bucket}>
+            <Card size="small" style={{ borderTop: `3px solid ${cfg.color}`, background: cfg.accent }}>
+              <Tooltip title={BUCKET_HELP[bucket]}>
+                <div className="text-xs font-semibold cursor-help mb-0.5" style={{ color: cfg.color }}>
+                  {cfg.label}
+                </div>
+              </Tooltip>
+              <div className="text-xl font-bold" style={{ color: cfg.color }}>
+                {numberText(values?.[bucket])}
+              </div>
+              <div className="text-[10px] text-gray-400">{unit}</div>
+            </Card>
+          </Col>
+        );
+      })}
+    </Row>
+    {/* Secondary buckets — smaller, only shown if non-zero or always */}
+    <Row gutter={[8, 8]}>
+      {SECONDARY_BUCKETS.map(bucket => {
+        const val = Number(values?.[bucket] || 0);
+        return (
+          <Col xs={8} key={bucket}>
+            <Card size="small" className={val > 0 ? 'border-orange-200 bg-orange-50' : ''}>
+              <Tooltip title={BUCKET_HELP[bucket]}>
+                <div className="text-xs text-gray-500 cursor-help">{BUCKET_LABELS[bucket]}</div>
+              </Tooltip>
+              <div className={`text-base font-semibold ${val > 0 ? 'text-orange-700' : 'text-gray-400'}`}>
+                {numberText(val)}
+              </div>
+              <div className="text-[10px] text-gray-400">{unit}</div>
+            </Card>
+          </Col>
+        );
+      })}
+    </Row>
+  </div>
 );
 
 const SnapshotVector = ({ movement }) => (

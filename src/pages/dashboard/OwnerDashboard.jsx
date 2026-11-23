@@ -125,7 +125,7 @@ const UnavailableSection = ({ title, section }) => (
 
 const OwnerDashboard = () => {
   const navigate = useNavigate();
-  const { activeBranch, isAllBranches, hasPermission, hasAnyPermission } = useAuth();
+  const { activeBranch, isAllBranches, hasPermission, hasAnyPermission, activeCompanies } = useAuth();
   const [data, setData] = useState(null);
   // The header branch selector is the single source of truth for scope. This page
   // used to carry its own "Selected branch / All branches" toggle, which could
@@ -216,7 +216,9 @@ const OwnerDashboard = () => {
           <h1 className="text-2xl font-bold text-gray-800">Live Dashboard</h1>
           <p className="text-xs text-gray-500 mt-1">
             {metadata?.scope === 'all'
-              ? `All active branches (${metadata.branchCount || 0})`
+              ? activeCompanies.length > 0
+                ? `${activeCompanies.map(c => c.tradeName || c.legalName).join(', ')} · ${metadata.branchCount || 0} branch${(metadata.branchCount || 0) === 1 ? '' : 'es'}`
+                : `All active branches (${metadata.branchCount || 0})`
               : metadata?.branch?.name || activeBranch?.name || 'Selected branch'}
             {lastRefresh ? ` · Refreshed ${lastRefresh.toLocaleTimeString('en-IN')}` : ''}
           </p>

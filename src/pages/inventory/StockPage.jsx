@@ -27,6 +27,19 @@ const BUCKET_HELP = {
   damagedQty: 'Stock classified as damaged.', sampleQty: 'Stock assigned for samples.',
   transitQty: 'Stock currently moving between locations.', shortQty: 'Stock recorded as short.',
 };
+
+// Primary 5 buckets the scope asks for — prominent in both the summary strip and
+// the table columns. Secondary buckets (blocked, damaged, short) stay in the table
+// but are visually de-emphasised.
+const PRIMARY_BUCKETS = ['totalQty', 'availableQty', 'reservedQty', 'sampleQty', 'transitQty'];
+const SECONDARY_BUCKETS = ['blockedQty', 'damagedQty', 'shortQty'];
+const PRIMARY_BUCKET_CONFIG = {
+  totalQty:    { label: 'Physical',    color: '#0F2B5B', accent: '#e8f0fb', icon: '📦' },
+  availableQty:{ label: 'Available',   color: '#389E0D', accent: '#f0faf0', icon: '✅' },
+  reservedQty: { label: 'Reserved',    color: '#d46b08', accent: '#fff7e6', icon: '🔒' },
+  sampleQty:   { label: 'Sample',      color: '#722ed1', accent: '#f9f0ff', icon: '🧪' },
+  transitQty:  { label: 'In-Transit',  color: '#08979c', accent: '#e6fffb', icon: '🚚' },
+};
 const QUANTITY_FIELDS = BUCKETS.map(value => ({ value, label: BUCKET_LABELS[value] }));
 const SORT_FIELDS = [
   ['updatedAt', 'Updated'], ['createdAt', 'Created'], ['totalQty', 'Total quantity'],
@@ -87,24 +100,68 @@ const DeltaVector = ({ deltas = {} }) => (
 );
 
 const SummaryCards = ({ summary }) => {
-  const cards = [
-    ['Total', summary.totalQty], ['Available', summary.availableQty], ['Reserved', summary.reservedQty],
-    ['Blocked', summary.blockedQty], ['Damaged', summary.damagedQty], ['Sample', summary.sampleQty],
-    ['Transit', summary.transitQty], ['Short', summary.shortQty], ['Total valuation', summary.totalValue, true],
-    ['Available valuation', summary.availableValue, true], ['SKU buckets', summary.skuBuckets],
-    ['Products', summary.uniqueProducts], ['Warehouses', summary.warehouseCount],
-    ['In stock', summary.inStockCount], ['Low stock', summary.lowStockCount], ['Out of stock', summary.outOfStockCount],
-    ['Reserved buckets', summary.reservedCount], ['Damaged buckets', summary.damagedCount],
-    ['Transit buckets', summary.transitCount], ['Short buckets', summary.shortCount],
+  // ── Primary strip: the 5 buckets from scope ────────────────────────
+  const primaryStrip = (
+    <Row gutter={[12, 12]} className="mb-3">
+      {PRIMARY_BUCKETS.map(bucket => {
+        const cfg = PRIMARY_BUCKET_CONFIG[bucket];
+        return (
+          <Col key={bucket} xs={12} sm={8} md={8} lg={8} xl={24 / 5}>
+            <Card
+              size="small"
+              style={{ borderTop: `4px solid ${cfg.color}`, background: cfg.accent }}
+            >
+              <div className="text-xs text-gray-500 mb-0.5 flex items-center gap-1">
+                <span>{cfg.icon}</span>
+                <span className="font-semibold">{cfg.label}</span>
+              </div>
+              <div className="text-2xl font-bold" style={{ color: cfg.color }}>
+                {numberText(summary[bucket])}
+              </div>
+              <div className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wide">{bucket === 'totalQty' ? 'physical units' : 'units'}</div>
+            </Card>
+          </Col>
+        );
+      })}
+    </Row>
+  );
+
+  // ── Secondary row: remaining buckets + valuation stats ─────────────
+  const secondaryItems = [
+    { label: 'Blocked',         value: summary.blockedQty },
+    { label: 'Damaged',         value: summary.damagedQty,    warn: true },
+    { label: 'Short',           value: summary.shortQty,      warn: true },
+    { label: 'Stock value',     value: summary.totalValue,     currency: true },
+    { label: 'Avail. value',    value: summary.availableValue, currency: true },
+    { label: 'Products',        value: summary.uniqueProducts },
+    { label: 'Warehouses',      value: summary.warehouseCount },
+    { label: 'SKU buckets',     value: summary.skuBuckets },
+    { label: 'In stock',        value: summary.inStockCount,   good: true },
+    { label: 'Low stock',       value: summary.lowStockCount,  warn: true },
+    { label: 'Out of stock',    value: summary.outOfStockCount, bad: true },
+    { label: 'Reserved SKUs',   value: summary.reservedCount },
+    { label: 'Damaged SKUs',    value: summary.damagedCount,   warn: true },
+    { label: 'Transit SKUs',    value: summary.transitCount },
+    { label: 'Short SKUs',      value: summary.shortCount,     warn: true },
   ];
+
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10 gap-2 mb-4">
-      {cards.map(([label, value, currency]) => (
-        <Card size="small" key={label} className="min-w-0">
-          <Statistic title={<span className="text-xs">{label}</span>} value={currency ? money(value) : numberText(value)} valueStyle={{ fontSize: 16 }} />
-        </Card>
-      ))}
-    </div>
+    <>
+      {primaryStrip}
+      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 xl:grid-cols-15 gap-2 mb-4">
+        {secondaryItems.map(({ label, value, currency, warn, bad, good }) => (
+          <Card size="small" key={label} className="min-w-0">
+            <div className="text-[10px] text-gray-500 leading-tight">{label}</div>
+            <div
+              className="text-sm font-semibold mt-0.5"
+              style={{ color: bad ? '#CF1322' : warn ? '#D46B08' : good ? '#389E0D' : '#0F2B5B' }}
+            >
+              {currency ? money(value) : numberText(value)}
+            </div>
+          </Card>
+        ))}
+      </div>
+    </>
   );
 };
 
@@ -426,9 +483,34 @@ const StockPage = () => {
       },
     },
     { title: 'Location', key: 'location', width: 145, render: (_, row) => <div className="text-xs"><div>Zone: {row.zone || '—'}</div><div>Rack: {row.rack || '—'}</div><div>Bin: {row.bin || '—'}</div></div> },
-    ...BUCKETS.map(bucket => ({
-      title: <Tooltip title={BUCKET_HELP[bucket]}><span className="cursor-help">{BUCKET_LABELS[bucket]}</span></Tooltip>,
-      dataIndex: bucket, width: 120, align: 'right', render: (value, row) => <span className="font-medium">{numberText(value)} <span className="text-[10px] text-gray-400">{row.baseUnit || row.product?.inventoryBaseUom || 'Unit'}</span></span>,
+    ...PRIMARY_BUCKETS.map(bucket => ({
+      title: (
+        <Tooltip title={BUCKET_HELP[bucket]}>
+          <span
+            className="cursor-help font-semibold"
+            style={{ color: PRIMARY_BUCKET_CONFIG[bucket].color }}
+          >
+            {PRIMARY_BUCKET_CONFIG[bucket].label}
+          </span>
+        </Tooltip>
+      ),
+      dataIndex: bucket, width: 120, align: 'right',
+      render: (value, row) => (
+        <span className="font-semibold" style={{ color: PRIMARY_BUCKET_CONFIG[bucket].color }}>
+          {numberText(value)}{' '}
+          <span className="text-[10px] font-normal text-gray-400">{row.baseUnit || row.product?.inventoryBaseUom || 'Unit'}</span>
+        </span>
+      ),
+    })),
+    ...SECONDARY_BUCKETS.map(bucket => ({
+      title: <Tooltip title={BUCKET_HELP[bucket]}><span className="cursor-help text-gray-500">{BUCKET_LABELS[bucket]}</span></Tooltip>,
+      dataIndex: bucket, width: 110, align: 'right',
+      render: (value, row) => (
+        <span className={Number(value) > 0 ? 'text-orange-700 font-medium' : 'text-gray-400'}>
+          {numberText(value)}{' '}
+          <span className="text-[10px] font-normal text-gray-400">{row.baseUnit || row.product?.inventoryBaseUom || 'Unit'}</span>
+        </span>
+      ),
     })),
     { title: 'Valuation', key: 'value', width: 170, render: (_, row) => <div className="text-xs"><div>Rate: {money(row.valuationRate)}</div><div className="font-semibold">Value: {money(row.stockValue)}</div><div className="text-gray-400">{Number(row.landingCost || 0) > 0 ? 'Landing cost' : 'Purchase rate'}</div></div> },
     { title: 'Availability', key: 'availability', width: 170, render: (_, row) => <Space size={[0, 4]} wrap>{availabilityTag(row)}{row.reservedQty > 0 && <Tag color="blue">Reserved</Tag>}{row.blockedQty > 0 && <Tag color="gold">Blocked</Tag>}{row.damagedQty > 0 && <Tag color="red">Damaged</Tag>}{row.transitQty > 0 && <Tag color="cyan">In transit</Tag>}{row.shortQty > 0 && <Tag color="volcano">Short</Tag>}</Space> },
