@@ -48,16 +48,11 @@ const Login = () => {
           <div className="px-8 pt-7 pb-7">
             {/* Logo */}
             <div className="flex flex-col items-center mb-6">
-              <div className="relative mb-3">
-                <div className="bg-white rounded-xl p-2.5 shadow-md border border-gray-100">
-                  <img src="/logo.jpeg" alt="BDMTILES" className="w-14 h-14 object-contain" />
-                </div>
-                <div className="absolute -bottom-1 -right-1 bg-[#FF5F03] rounded-full p-[3px] shadow-sm">
-                  <SafetyCertificateOutlined className="text-white text-[10px]" />
-                </div>
+              <img src="/logo 1.png" alt="BDMTILES" className="h-16 w-auto object-contain" />
+              <div className="mt-3 text-center">
+                <h1 className="text-base font-bold text-gray-800 tracking-wide">Business Control Panel</h1>
+                <p className="text-xs text-gray-400 mt-0.5">Authorized Personnel Only</p>
               </div>
-              <h1 className="text-xl font-bold text-gray-900">BDMTILES</h1>
-              <p className="text-gray-400 text-xs mt-0.5">Tiles, Granite, Marble & Building Materials</p>
             </div>
 
             {/* Error */}
@@ -142,31 +137,7 @@ const Login = () => {
               </button>
             </form>
 
-            {/* Divider */}
-            <div className="my-5 h-px bg-gray-100" />
 
-            {/* Quick Access */}
-            <div>
-              <p className="text-[10px] text-gray-400 text-center uppercase tracking-widest mb-2.5 font-semibold">
-                Quick Access
-              </p>
-              <button
-                type="button"
-                onClick={() => { setFormData({ email: 'superadmin@bdmtiles.com', password: 'superadmin123' }); setError(''); }}
-                className="w-full text-left px-4 py-2.5 bg-gray-50 hover:bg-orange-50/50 border border-gray-100 hover:border-[#FF5F03]/20 rounded-lg transition-colors group"
-                disabled={loading}
-              >
-                <div className="flex justify-between items-center">
-                  <div>
-                    <span className="font-semibold text-gray-800 text-[13px] group-hover:text-[#FF5F03] transition-colors">Super Admin</span>
-                    <div className="text-[11px] text-gray-400 mt-0.5">superadmin@bdmtiles.com</div>
-                  </div>
-                  <span className="text-[10px] font-medium px-2 py-0.5 rounded border border-gray-200 text-gray-400 group-hover:text-[#FF5F03] group-hover:border-[#FF5F03]/20 transition-colors">
-                    Fill
-                  </span>
-                </div>
-              </button>
-            </div>
           </div>
         </div>
 

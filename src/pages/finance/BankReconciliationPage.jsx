@@ -1,11 +1,30 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Table, Button, Input, Select, Tag, Space, message, Modal, InputNumber, Row, Col, Card, Statistic, Tooltip, Progress } from 'antd';
-import { PlusOutlined, SearchOutlined, ReloadOutlined, EyeOutlined, CheckCircleOutlined, SyncOutlined, BankOutlined } from '@ant-design/icons';
+import { Table, Button, Input, Select, Tag, Space, message, Modal, InputNumber, Row, Col, Card, Statistic, Tooltip, Progress, Upload } from 'antd';
+import { PlusOutlined, SearchOutlined, ReloadOutlined, EyeOutlined, CheckCircleOutlined, SyncOutlined, BankOutlined, UploadOutlined, PaperClipOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import api from '../../config/api.js';
 
 const STATUS_COLORS = { draft: 'default', in_progress: 'blue', completed: 'green', approved: 'purple' };
 const MATCH_COLORS = { unmatched: 'red', matched: 'green', partial: 'orange', discrepancy: 'volcano' };
+
+/**
+ * Open an attached bank statement.
+ *
+ * The access token travels in an Authorization header rather than a cookie, so a
+ * plain <a href> would be rejected. The file is fetched through the authenticated
+ * client and handed to the browser as a blob instead.
+ */
+const openStatementFile = async (file) => {
+  try {
+    const name = String(file).split('/').pop();
+    const blob = await api.get(`/bank-reconciliation/statement/${name}`, { responseType: 'blob' });
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) {
+    message.error(err.message || 'Could not open the statement file.');
+  }
+};
 
 const BankReconciliationPage = () => {
   const [reconciliations, setReconciliations] = useState([]);
@@ -104,6 +123,14 @@ const BankReconciliationPage = () => {
               <div className={`p-3 rounded border ${Math.abs(viewRecord.netDifference || 0) > 0 ? 'bg-red-50 border-red-200' : 'bg-green-50 border-green-100'}`}><div className="text-[10px] text-gray-400 uppercase">Difference</div><div className="font-bold">₹{(viewRecord.netDifference || 0).toLocaleString()}</div></div>
             </div>
 
+            {viewRecord.statementFile && (
+              <div className="flex items-center gap-2 text-xs">
+                <PaperClipOutlined className="text-gray-400" />
+                <span className="text-gray-600">Statement attached</span>
+                <Button size="small" type="link" onClick={() => openStatementFile(viewRecord.statementFile)}>Open file</Button>
+              </div>
+            )}
+
             <div className="font-semibold text-gray-700">Entries ({viewRecord.entries?.length || 0})</div>
             <div className="max-h-80 overflow-y-auto">
               <table className="w-full text-[10px] border border-gray-200 rounded">
@@ -139,15 +166,56 @@ const CreateReconModal = ({ open, onClose, onSuccess }) => {
     openingBalance: 0, closingBalance: 0,
   });
   const [entries, setEntries] = useState([]);
+  // Uploaded statement. CSV/XLSX arrive already parsed into entries; a PDF is
+  // stored and attached but has to be keyed in, which the API states plainly.
+  const [statementFile, setStatementFile] = useState('');
+  const [statementFileName, setStatementFileName] = useState('');
+  const [uploading, setUploading] = useState(false);
 
   const addEntry = () => setEntries(prev => [...prev, { date: dayjs().format('YYYY-MM-DD'), description: '', reference: '', debit: 0, credit: 0 }]);
 
+  const uploadStatement = async (file) => {
+    const body = new FormData();
+    body.append('file', file);
+    setUploading(true);
+    try {
+      const res = await api.post('/bank-reconciliation/statement', body);
+      const data = res?.data || {};
+      setStatementFile(data.statementFile || '');
+      setStatementFileName(data.fileName || file.name);
+      if (Array.isArray(data.entries) && data.entries.length) {
+        // Keep anything already keyed in, and append the parsed rows after it.
+        setEntries(prev => [...prev, ...data.entries.map(entry => ({
+          date: entry.date,
+          description: entry.description || '',
+          reference: entry.reference || '',
+          debit: Number(entry.debit || 0),
+          credit: Number(entry.credit || 0),
+        }))]);
+      }
+      message[data.parsed ? 'success' : 'warning'](data.message || 'Statement attached.');
+    } catch (err) {
+      message.error(err.message || 'Could not read that statement.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // antd wants a synchronous verdict; the actual upload runs on its own so the
+  // component never auto-posts the file a second time.
+  const handleStatementUpload = (file) => {
+    void uploadStatement(file);
+    return false;
+  };
+
+  // The access token travels in a header, not a cookie, so a plain link would be
+  // rejected. Fetch the file through the authenticated client and open a blob.
   const handleSubmit = async () => {
     if (!form.bankName) { message.error('Enter bank name'); return; }
     if (entries.length === 0) { message.error('Add at least one entry'); return; }
     setLoading(true);
     try {
-      const res = await api.post('/bank-reconciliation', { ...form, entries });
+      const res = await api.post('/bank-reconciliation', { ...form, entries, statementFile });
       if (res.success) { message.success(res.message); onSuccess?.(); handleClose(); }
     } catch (err) { message.error(err.message); }
     finally { setLoading(false); }
@@ -155,7 +223,10 @@ const CreateReconModal = ({ open, onClose, onSuccess }) => {
 
   const handleClose = () => {
     setForm({ bankName: '', accountNumber: '', statementFrom: dayjs().startOf('month').format('YYYY-MM-DD'), statementTo: dayjs().format('YYYY-MM-DD'), openingBalance: 0, closingBalance: 0 });
-    setEntries([]); onClose();
+    setEntries([]);
+    setStatementFile('');
+    setStatementFileName('');
+    onClose();
   };
 
   return (
@@ -170,6 +241,32 @@ const CreateReconModal = ({ open, onClose, onSuccess }) => {
         <div className="grid grid-cols-2 gap-3">
           <div><label className="text-xs text-gray-500 block mb-1">Opening Balance ₹</label><InputNumber value={form.openingBalance} onChange={v => setForm(f => ({ ...f, openingBalance: v || 0 }))} className="w-full" prefix="₹" /></div>
           <div><label className="text-xs text-gray-500 block mb-1">Closing Balance ₹</label><InputNumber value={form.closingBalance} onChange={v => setForm(f => ({ ...f, closingBalance: v || 0 }))} className="w-full" prefix="₹" /></div>
+        </div>
+
+        <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-gray-700">Bank statement file</div>
+              <div className="text-[11px] text-gray-500">
+                CSV or XLSX is read into the entries below automatically. A PDF is attached to the reconciliation but has to be keyed in.
+              </div>
+            </div>
+            <Space wrap>
+              {statementFileName && (
+                <Button size="small" icon={<PaperClipOutlined />} onClick={() => openStatementFile(statementFile)}>
+                  {statementFileName}
+                </Button>
+              )}
+              <Upload
+                accept=".pdf,.csv,.xlsx,.xls"
+                showUploadList={false}
+                beforeUpload={handleStatementUpload}
+                disabled={uploading}
+              >
+                <Button size="small" icon={<UploadOutlined />} loading={uploading}>Upload statement</Button>
+              </Upload>
+            </Space>
+          </div>
         </div>
 
         <div>

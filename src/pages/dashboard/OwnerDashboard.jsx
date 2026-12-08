@@ -85,15 +85,15 @@ const MetricCard = ({ title, value, currency = false, suffix, color = NAVY, note
 // Denser, more prominent tile for the top business-summary strip. Clickable when
 // the user has permission to open the underlying list.
 const SummaryTile = ({ label, value, currency = false, accent, onClick }) => (
-  <Col xs={12} sm={8} lg={6} xl={3}>
+  <Col xs={12} sm={12} md={6} lg={6} xl={6}>
     <Card
       size="small"
       hoverable={Boolean(onClick)}
       onClick={onClick}
-      style={{ height: '100%', cursor: onClick ? 'pointer' : 'default', borderTop: `3px solid ${accent}` }}
+      style={{ height: '100%', cursor: onClick ? 'pointer' : 'default', borderTop: '3px solid #111' }}
     >
       <div className="text-[11px] uppercase tracking-wide text-gray-400">{label}</div>
-      <div className="mt-1 text-xl font-semibold" style={{ color: accent }}>
+      <div className="mt-1 text-xl font-semibold" style={{ color: '#111' }}>
         {value === null || value === undefined
           ? <span className="text-sm font-normal text-gray-400">Unavailable</span>
           : currency ? formatCurrency(value) : formatNumber(value)}

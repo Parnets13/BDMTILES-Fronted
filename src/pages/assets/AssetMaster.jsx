@@ -8,6 +8,7 @@ import {
   EyeOutlined, ReloadOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import api from '../../config/api';
+import masterService from '../../services/masterService.js';
 import dayjs from 'dayjs';
 
 const { Title, Text } = Typography;
@@ -45,7 +46,35 @@ export default function AssetMaster() {
   const [statusFilter, setStatusFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20, total: 0 });
+  const [companyOptions, setCompanyOptions] = useState([]);
+  const [branchOptions, setBranchOptions]   = useState([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
   const [form] = Form.useForm();
+
+  // Company and branch lists are short and rarely change, so they are loaded
+  // once for the modal rather than on every open.
+  useEffect(() => {
+    let cancelled = false;
+    const listOf = (response) => (Array.isArray(response?.data)
+      ? response.data
+      : response?.data?.items || response?.data?.rows || []);
+    setOptionsLoading(true);
+    Promise.all([
+      masterService.getCompanies({ limit: 200 }).catch(() => null),
+      masterService.getBranches({ limit: 200 }).catch(() => null),
+    ]).then(([companyResponse, branchResponse]) => {
+      if (cancelled) return;
+      setCompanyOptions(listOf(companyResponse).map((company) => ({
+        value: company._id,
+        label: `${company.legalName}${company.gstin ? ` (${company.gstin})` : ''}`,
+      })));
+      setBranchOptions(listOf(branchResponse).map((branch) => ({
+        value: branch._id,
+        label: `${branch.name}${branch.branchCode ? ` (${branch.branchCode})` : ''}`,
+      })));
+    }).finally(() => { if (!cancelled) setOptionsLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   // ── Fetch stats ─────────────────────────────────────────────────────────────
   const fetchStats = useCallback(async () => {
@@ -84,7 +113,13 @@ export default function AssetMaster() {
   const openCreate = () => {
     setEditAsset(null);
     form.resetFields();
-    form.setFieldsValue({ condition: 'good', depreciationMethod: 'straight_line', usefulLifeYears: 5, depreciationRate: 20 });
+    // Default the branch to the one currently selected in the header, unless the
+    // user is on the all-branches view where there is no single branch to use.
+    const activeBranch = localStorage.getItem('bdmtiles_active_branch');
+    form.setFieldsValue({
+      condition: 'good', depreciationMethod: 'straight_line', usefulLifeYears: 5, depreciationRate: 20,
+      ...(activeBranch && activeBranch !== 'all' ? { branch: activeBranch } : {}),
+    });
     setModalOpen(true);
   };
 
@@ -93,6 +128,9 @@ export default function AssetMaster() {
     setEditAsset(asset);
     form.setFieldsValue({
       ...asset,
+      // The API returns populated records here; a Select needs the id.
+      company:        asset.company?._id || asset.company || undefined,
+      branch:         asset.branch?._id  || asset.branch  || undefined,
       purchaseDate:   asset.purchaseDate   ? dayjs(asset.purchaseDate)   : null,
       warrantyExpiry: asset.warrantyExpiry ? dayjs(asset.warrantyExpiry) : null,
       amcExpiry:      asset.amcExpiry      ? dayjs(asset.amcExpiry)      : null,
@@ -166,6 +204,22 @@ export default function AssetMaster() {
       dataIndex: 'category',
       key: 'category',
       render: (v) => <Tag color="purple">{v}</Tag>,
+    },
+    {
+      title: 'Company',
+      key: 'company',
+      width: 160,
+      render: (_, r) => (r.company?.tradeName || r.company?.legalName)
+        ? <Text style={{ fontSize: 12 }}>{r.company.tradeName || r.company.legalName}</Text>
+        : <Text type="secondary" style={{ fontSize: 12 }}>—</Text>,
+    },
+    {
+      title: 'Branch',
+      key: 'branch',
+      width: 130,
+      render: (_, r) => r.branch?.name
+        ? <Text style={{ fontSize: 12 }}>{r.branch.name}</Text>
+        : <Text type="secondary" style={{ fontSize: 12 }}>—</Text>,
     },
     {
       title: 'Status',
@@ -362,6 +416,30 @@ export default function AssetMaster() {
             </Col>
           </Row>
 
+          <Divider style={{ margin: '4px 0 12px' }}>Ownership</Divider>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="company"
+                label="Company"
+                tooltip="The legal entity that owns this asset. Optional — leave blank for assets shared across companies."
+              >
+                <Select placeholder="Select company" allowClear showSearch optionFilterProp="label"
+                  options={companyOptions} loading={optionsLoading} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="branch"
+                label="Branch"
+                tooltip="Defaults to the branch you are working in. Set it explicitly to register an asset for another branch."
+              >
+                <Select placeholder="Select branch" allowClear showSearch optionFilterProp="label"
+                  options={branchOptions} loading={optionsLoading} />
+              </Form.Item>
+            </Col>
+          </Row>
+
           <Divider style={{ margin: '4px 0 12px' }}>Purchase Details</Divider>
           <Row gutter={16}>
             <Col span={12}>
@@ -471,6 +549,8 @@ export default function AssetMaster() {
             <Descriptions.Item label="Model">{viewAsset.modelNumber || '—'}</Descriptions.Item>
             <Descriptions.Item label="Serial No.">{viewAsset.serialNumber || '—'}</Descriptions.Item>
             <Descriptions.Item label="Location">{viewAsset.location || '—'}</Descriptions.Item>
+            <Descriptions.Item label="Company">{viewAsset.company?.tradeName || viewAsset.company?.legalName || '—'}</Descriptions.Item>
+            <Descriptions.Item label="Branch">{viewAsset.branch?.name || '—'}</Descriptions.Item>
             <Descriptions.Item label="Status"><Tag color={statusColor[viewAsset.status]}>{viewAsset.status?.replace('_', ' ')?.toUpperCase()}</Tag></Descriptions.Item>
             <Descriptions.Item label="Condition"><Tag color={conditionColor[viewAsset.condition]}>{viewAsset.condition?.toUpperCase()}</Tag></Descriptions.Item>
             <Descriptions.Item label="Vendor">{viewAsset.vendor || '—'}</Descriptions.Item>

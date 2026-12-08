@@ -32,7 +32,7 @@ const summaryOf = (response) => {
   return data.summary || data.totals || response?.summary || data;
 };
 
-const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequestId = null }) => {
+const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequestId = null, quotation = null }) => {
   const [dealerTypes, setDealerTypes] = useState([]);
   const [dealerType, setDealerType] = useState(undefined);
   const [scope, setScope] = useState('dealer');
@@ -64,6 +64,10 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   const previewRequest = useRef(0);
   const prefillRequest = useRef(0);
   const requestMode = Boolean(dealerOrderRequestId);
+  // Editing an existing quotation reuses the whole create flow: the same
+  // authoritative preview prices every line and the same payload is sent, so
+  // there is exactly one pricing path and one set of approval rules.
+  const editing = Boolean(quotation?._id);
 
   const selectedType = dealerTypes.find((type) => type._id === dealerType);
   const targetReady = scope === 'walk_in' ? Boolean(customer.name.trim()) : Boolean(selectedDealer?._id);
@@ -286,6 +290,10 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
         effectiveRate: Number(resolved.effectiveRate ?? pricingSnapshot.effectiveRate ?? resolved.finalRate ?? resolved.rate ?? item.effectiveRate ?? 0),
         minimumSellingRate: Number(resolved.minimumSellingRate ?? pricingSnapshot.minimumSellingRate ?? item.minimumSellingRate ?? 0),
         belowMinimum: Boolean(resolved.belowMinimum ?? pricingSnapshot.belowMinimum),
+        // The server omits the cost fields entirely for a role without
+        // `quotation.cost.view`; the flag lets the row drop the column rather
+        // than render the fallback zero as a real base rate.
+        costHidden: Boolean(resolved.costHidden ?? pricingSnapshot.costHidden),
         source: resolved.sourceName || resolved.source || pricingSnapshot.sourceName || pricingSnapshot.source || resolved.priceSource || item.source || 'Server pricing',
         lineSubtotal: Number(resolved.lineSubtotal ?? resolved.taxableAmount ?? resolved.subtotal ?? item.lineSubtotal ?? 0),
         taxAmount: Number(resolved.taxAmount ?? resolved.gstAmount ?? item.taxAmount ?? 0),
@@ -362,6 +370,79 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   useEffect(() => {
     if (items.length) queuePreview(items);
   }, [form.quotationDate, form.freightCharges, form.loadingCharges, form.installationCharges, form.otherCharges, customer.name, customer.phone, customer.address]);
+
+  // Load an existing quotation into the form. Keyed on open plus the quotation
+  // id so it runs once per edit session and never overwrites live typing.
+  useEffect(() => {
+    if (!open || !quotation?._id) return;
+    const source = quotation;
+    const dealerRecord = source.dealer && typeof source.dealer === 'object' ? source.dealer : null;
+    const dealerId = dealerRecord?._id || (typeof source.dealer === 'string' ? source.dealer : null);
+    const dealerTypeId = source.dealerType && typeof source.dealerType === 'object'
+      ? source.dealerType._id
+      : source.dealerType;
+
+    setScope(dealerId ? 'dealer' : 'walk_in');
+    setSelectedDealer(
+      dealerRecord
+        ? { ...dealerRecord, _isCustomer: false }
+        : dealerId ? { _id: dealerId, businessName: source.dealerName || '' } : null,
+    );
+    setDealerSearch(dealerRecord?.businessName || source.dealerName || '');
+    if (dealerTypeId) setDealerType(dealerTypeId);
+    setAliasName(source.aliasName || '');
+    setCustomer({
+      name: source.customerName || '',
+      phone: source.customerPhone || '',
+      address: source.customerAddress || '',
+    });
+    setForm({
+      quotationDate: source.quotationDate ? dayjs(source.quotationDate).format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
+      validUntil: source.validUntil ? dayjs(source.validUntil).format('YYYY-MM-DD') : dayjs().add(30, 'day').format('YYYY-MM-DD'),
+      freightCharges: Number(source.freightCharges || 0),
+      loadingCharges: Number(source.loadingCharges || 0),
+      installationCharges: Number(source.installationCharges || 0),
+      otherCharges: Number(source.otherCharges || 0),
+      remarks: source.remarks || '',
+      termsAndConditions: source.termsAndConditions || '',
+    });
+    setDiscountEnabled(false);
+    setDiscountPct(0);
+    setBrowserOpen(false);
+    const mapped = (source.items || []).map((item, index) => {
+      const product = item.product && typeof item.product === 'object' ? item.product : null;
+      const snapshot = item.pricingSnapshot || {};
+      return {
+        key: `edit-${item._id || index}`,
+        product: product?._id || item.product,
+        productName: item.productName || product?.itemName || '',
+        productCode: item.productCode || product?.productCode || '',
+        productImage: item.productImage || product?.images?.[0] || '',
+        unit: item.unit || product?.unit || 'Box',
+        quantity: Number(item.quantity || 0),
+        sqft: item.sqft ?? product?.sqftPerBox ?? null,
+        sqftPerBox: product?.sqftPerBox ?? null,
+        boxes: Number(item.boxes || 0),
+        pieces: Number(item.pieces || 0),
+        mrp: Number(item.mrp || 0),
+        baseRate: Number(snapshot.baseRate || 0),
+        effectiveRate: Number(item.rate ?? snapshot.effectiveRate ?? 0),
+        minimumSellingRate: Number(snapshot.minimumSellingRate || 0),
+        lineSubtotal: Number(item.taxableAmount || 0),
+        taxAmount: Number(item.gstAmount || 0),
+        lineTotal: Number(item.totalAmount || 0),
+        source: snapshot.sourceName || snapshot.source || 'Server pricing',
+        pricingPending: false,
+        outOfStock: Boolean(item.outOfStock),
+        stockAtQuotation: item.stockAtQuotation ?? null,
+      };
+    });
+    setItems(mapped);
+    setSummary({});
+    // Re-price immediately so the totals panel reflects current rules, but stay
+    // quiet on failure — saving re-prices and will surface any real error.
+    if (mapped.length) previewAll(mapped, false, false).catch(() => {});
+  }, [open, quotation?._id]);
 
   const clearResolvedLines = () => {
     clearTimeout(pricingTimer.current);
@@ -482,8 +563,12 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     setSubmitting(true);
     try {
       const pricedItems = await previewAll(items);
-      const response = await salesService.createQuotation({
+      const payload = {
         ...target,
+        // Switching an existing dealer quotation to walk-in has to clear both
+        // the dealer and the dealer type. Omitting them would leave the stored
+        // values attached and the server would price the edit as a dealer sale.
+        ...(scope === 'walk_in' ? { dealer: null, dealerType: null } : {}),
         ...(sourceDealerOrderRequest ? { sourceDealerOrderRequest } : {}),
         customerType: scope === 'walk_in' ? 'retail' : undefined,
         customerName: customer.name || undefined,
@@ -499,13 +584,16 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
         remarks: form.remarks || '',
         termsAndConditions: form.termsAndConditions || '',
         items: minimalItems(pricedItems),
-      });
+      };
+      const response = editing
+        ? await salesService.updateQuotation(quotation._id, payload)
+        : await salesService.createQuotation(payload);
       if (response.success) {
-        message.success(`${response.data?.quotationNumber || 'Quotation'} created`);
+        message.success(`${response.data?.quotationNumber || 'Quotation'} ${editing ? 'updated' : 'created'}`);
         onSuccess?.();
         handleClose();
       }
-    } catch (error) { message.error(error.message || 'Failed to create quotation'); }
+    } catch (error) { message.error(error.message || `Failed to ${editing ? 'update' : 'create'} quotation`); }
     finally { setSubmitting(false); }
   };
 
@@ -571,10 +659,12 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
               )}
             </div>
           )}
-          <div className="max-w-44 truncate text-[10px] text-slate-400">
-            Base {money(item.baseRate)} · {item.source}
-          </div>
-          {item.belowMinimum && (
+          {!item.costHidden && (
+            <div className="max-w-44 truncate text-[10px] text-slate-400">
+              Base {money(item.baseRate)} · {item.source}
+            </div>
+          )}
+          {!item.costHidden && item.belowMinimum && (
             <Tag color="red" className="mt-1 text-[9px]"><WarningOutlined /> Below minimum · Approval needed</Tag>
           )}
         </div>
@@ -660,12 +750,16 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
           <div className="flex items-center justify-between pr-8">
             <div>
               <div className="text-base font-semibold text-gray-800">
-                {requestMode ? `Create Quotation from ${sourceRequestNumber || 'Order Request'}` : 'Create Quotation'}
+                {editing
+                  ? `Edit Quotation ${quotation?.quotationNumber || ''}`
+                  : requestMode ? `Create Quotation from ${sourceRequestNumber || 'Order Request'}` : 'Create Quotation'}
               </div>
               <div className="mt-0.5 text-xs font-normal text-gray-500">
-                {requestMode
-                  ? 'Dealer and requested quantities are locked to the approved request.'
-                  : 'Prepare a customer quotation using live branch stock and configured pricing.'}
+                {editing
+                  ? 'Every line is re-priced on save. If the new pricing falls below the minimum selling rate the quotation returns to approval.'
+                  : requestMode
+                    ? 'Dealer and requested quantities are locked to the approved request.'
+                    : 'Prepare a customer quotation using live branch stock and configured pricing.'}
               </div>
             </div>
             {/* Created-by info — shows the logged-in user creating this quotation */}

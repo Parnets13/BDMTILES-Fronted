@@ -90,8 +90,8 @@ function showGlobalError(status, serverMessage, url) {
   });
 }
 
-const PRODUCTION_ORIGIN = 'https://bdmtiles-backend-tm6p.onrender.com';
-const DEVELOPMENT_ORIGIN = 'http://localhost:5000';
+const PRODUCTION_ORIGIN = 'https://crm.bdmtiles.com';
+const DEVELOPMENT_ORIGIN = 'https://crm.bdmtiles.com';
 
 const isLocalHost = () => ['localhost', '127.0.0.1'].includes(window.location.hostname);
 

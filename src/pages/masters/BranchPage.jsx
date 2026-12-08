@@ -409,6 +409,13 @@ const BranchPage = () => {
                 if (place.city) form.setFieldsValue({ city: place.city });
                 if (place.state) form.setFieldsValue({ state: place.state });
                 if (place.pinCode) form.setFieldsValue({ pinCode: place.pinCode });
+                // The picked address already carries coordinates, so the delivery
+                // radius below has a centre without anyone typing a latitude.
+                if (place.coordinates) {
+                  form.setFieldsValue({
+                    location: { latitude: place.coordinates.lat, longitude: place.coordinates.lng },
+                  });
+                }
               }}
             />
           </Form.Item>
@@ -423,6 +430,38 @@ const BranchPage = () => {
             <Col span={8}><Form.Item name="email" label="Email" rules={[{ type: 'email' }]}><Input /></Form.Item></Col>
           </Row>
           
+          {/* Delivery coverage — the centre and reach used by the storefront
+              serviceability check. Optional: with no coordinates the branch keeps
+              answering from the pincode list only. */}
+          <Card size="small" className="mb-4" title={<span className="text-sm font-medium">Delivery Coverage</span>}>
+            <Row gutter={16}>
+              <Col span={8}>
+                <Form.Item name={['location', 'latitude']} label="Latitude" tooltip="Filled automatically when you pick the address above.">
+                  <InputNumber className="w-full" min={-90} max={90} step={0.000001} placeholder="12.971599" />
+                </Form.Item>
+              </Col>
+              <Col span={8}>
+                <Form.Item name={['location', 'longitude']} label="Longitude">
+                  <InputNumber className="w-full" min={-180} max={180} step={0.000001} placeholder="77.594566" />
+                </Form.Item>
+              </Col>
+              <Col span={8}>
+                <Form.Item
+                  name="deliveryRadiusKm"
+                  label="Delivery Radius (km)"
+                  tooltip="How far from this branch you deliver. 0 means the radius is not used."
+                >
+                  <InputNumber className="w-full" min={0} max={500} step={1} placeholder="25" />
+                </Form.Item>
+              </Col>
+            </Row>
+            <div className="text-[11px] text-slate-500">
+              The storefront measures the distance from these coordinates when a customer shares their
+              location, and falls back to the serviceable pincode list when they only type a pincode.
+              Leaving the radius at 0 keeps the pincode list as the only rule for this branch.
+            </div>
+          </Card>
+
           {/* Google Review Link & Incentive Section */}
           <Card size="small" className="mb-4" title={<span className="text-sm font-medium flex items-center gap-2">⭐ Google Review & Incentive Setup</span>}>
             <Form.Item 

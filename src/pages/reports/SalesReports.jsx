@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Row, Col, Card, Statistic, Button, Input, Select, Table, message, Divider } from 'antd';
 import { SearchOutlined, ReloadOutlined, PrinterOutlined, BarChartOutlined } from '@ant-design/icons';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import reportService from '../../services/reportService.js';
+import masterService from '../../services/masterService.js';
+import categoryService from '../../services/categoryService.js';
 
 const COLORS = ['#FF5F03','#1890ff','#52c41a','#fa8c16','#722ed1'];
 
@@ -13,7 +15,34 @@ const SalesReports = () => {
     dateFrom: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0],
     dateTo: new Date().toISOString().split('T')[0],
     groupBy: 'month',
+    dealer: undefined,
+    category: undefined,
   });
+  const [dealerOptions, setDealerOptions] = useState([]);
+  const [categoryOptions, setCategoryOptions] = useState([]);
+
+  // Dealer and category lists for the report filters. Loaded once; both are short.
+  useEffect(() => {
+    let cancelled = false;
+    const listOf = (response) => (Array.isArray(response?.data)
+      ? response.data
+      : response?.data?.items || response?.data?.rows || []);
+    Promise.all([
+      masterService.getDealers({ limit: 500 }).catch(() => null),
+      categoryService.getNodes({ level: 'category' }).catch(() => null),
+    ]).then(([dealerResponse, categoryResponse]) => {
+      if (cancelled) return;
+      setDealerOptions(listOf(dealerResponse).map((dealer) => ({
+        value: dealer._id,
+        label: dealer.businessName || dealer.dealerCode || dealer._id,
+      })));
+      setCategoryOptions(listOf(categoryResponse).map((category) => ({
+        value: category._id,
+        label: category.name || category.categoryName || category._id,
+      })));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const generate = async () => {
     setLoading(true);
@@ -74,6 +103,14 @@ const SalesReports = () => {
           <div><label className="text-xs text-gray-500 block mb-1">Group By</label>
             <Select value={filters.groupBy} onChange={v => setFilters(f => ({...f, groupBy: v}))} className="w-32"
               options={[{value:'day',label:'Day'},{value:'month',label:'Month'},{value:'year',label:'Year'}]} /></div>
+          <div><label className="text-xs text-gray-500 block mb-1">Dealer</label>
+            <Select allowClear showSearch optionFilterProp="label" placeholder="All dealers"
+              value={filters.dealer} onChange={v => setFilters(f => ({...f, dealer: v}))}
+              options={dealerOptions} className="w-48" /></div>
+          <div><label className="text-xs text-gray-500 block mb-1">Category</label>
+            <Select allowClear showSearch optionFilterProp="label" placeholder="All categories"
+              value={filters.category} onChange={v => setFilters(f => ({...f, category: v}))}
+              options={categoryOptions} className="w-44" /></div>
           <Button type="primary" onClick={generate} loading={loading} icon={<SearchOutlined />}>Generate Report</Button>
         </div>
       </div>

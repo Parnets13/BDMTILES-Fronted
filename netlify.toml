@@ -25,7 +25,7 @@
 # force = false lets a locally-defined /api path still win in previews.
 [[redirects]]
   from = "/api/*"
-  to = "https://bdmtiles-backend-tm6p.onrender.com/api/:splat"
+  to = "https://crm.bdmtiles.com/api/:splat"
   status = 200
   force = false
 

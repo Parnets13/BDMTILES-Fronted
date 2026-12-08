@@ -52,6 +52,7 @@ import {
   Megaphone,
   UserPlus,
   FileSignature,
+  Star,
 } from 'lucide-react';
 
 /**
@@ -730,6 +731,46 @@ const menuConfig = {
         icon: RefreshCw,
         path: '/assets/maintenance',
         permission: 'asset.management',
+      },
+    ],
+  },
+  googleReviews: {
+    id: 'googleReviews',
+    title: 'Google Reviews',
+    icon: Star,
+    hasSubmenu: true,
+    // Collection is open to an executive; paying the incentive is not.
+    modulePermissions: ['google.review.collect', 'google.review.manage'],
+    items: [
+      {
+        id: 'google-review-collect',
+        title: 'Collect Reviews',
+        icon: Star,
+        path: '/google-reviews/collect',
+        permission: 'google.review.collect',
+      },
+      {
+        id: 'google-review-register',
+        title: 'Review Register',
+        icon: FileText,
+        path: '/google-reviews/register',
+        permission: 'google.review.collect',
+      },
+    ],
+  },
+  channelPartners: {
+    id: 'channelPartners',
+    title: 'Channel Partners',
+    icon: Users2,
+    hasSubmenu: true,
+    modulePermissions: ['partner.commission.view'],
+    items: [
+      {
+        id: 'partner-commissions',
+        title: 'Partner Commissions',
+        icon: Wallet,
+        path: '/partners/commissions',
+        permission: 'partner.commission.view',
       },
     ],
   },
@@ -1436,6 +1477,8 @@ export const getRoleMenuSections = () => {
     menuConfig.finance,
     menuConfig.supplierIncentive,
     menuConfig.dealerSchemes,
+    menuConfig.googleReviews,
+    menuConfig.channelPartners,
     // 11-12 — Cross-cutting queues
     menuConfig.approvals,
     menuConfig.complaints,

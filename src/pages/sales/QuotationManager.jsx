@@ -11,7 +11,7 @@ import {
   SwapOutlined, DeleteOutlined, PrinterOutlined, FileTextOutlined,
   SyncOutlined, WarningOutlined, StopOutlined, FilterOutlined, CalendarOutlined,
   HistoryOutlined, AuditOutlined, ShopOutlined, SafetyCertificateOutlined, UserOutlined,
-  LockOutlined, UnlockOutlined, MoreOutlined, CopyOutlined, DownloadOutlined,
+  LockOutlined, UnlockOutlined, MoreOutlined, CopyOutlined, DownloadOutlined, EditOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import salesService from '../../services/salesService.js';
@@ -262,6 +262,10 @@ const QuotationManager = () => {
 
   // Modals
   const [showCreate, setShowCreate] = useState(false);
+  // Non-null while the create modal is in edit mode. The full quotation detail
+  // is reused rather than the list row, because the form needs populated dealer
+  // and product records to rebuild its line editor.
+  const [editingQuotation, setEditingQuotation] = useState(null);
   const [viewRecord, setViewRecord] = useState(null);
   // Stock hold / split. `drifted` is set when the server answered
   // SPLIT_PLAN_CHANGED, so the modal asks for a fresh confirmation instead of
@@ -291,6 +295,7 @@ const QuotationManager = () => {
 
   const closeCreate = useCallback(() => {
     setShowCreate(false);
+    setEditingQuotation(null);
     if (requestedDealerOrderRequest) navigate('/sales-purchase/quotation-manager', { replace: true });
   }, [navigate, requestedDealerOrderRequest]);
 
@@ -884,10 +889,11 @@ const QuotationManager = () => {
           onChange={pag => setPagination(p => ({ ...p, current: pag.current, pageSize: pag.pageSize }))} />
       </div>
 
-      {/* Create Modal */}
+      {/* Create / Edit Modal */}
       <AuthoritativeQuotationModal
         open={showCreate}
         dealerOrderRequestId={createFromRequest ? requestedDealerOrderRequest : null}
+        quotation={editingQuotation}
         onClose={closeCreate}
         onSuccess={() => { fetchQuotations(); loadStats(); }}
       />
@@ -901,6 +907,7 @@ const QuotationManager = () => {
           onClose={() => setViewRecord(null)}
           onConvert={handleConvert}
           onQuotationUpdated={() => { fetchQuotations(); loadStats(); }}
+          onEdit={(quotation) => { setViewRecord(null); setEditingQuotation(quotation); setShowCreate(true); }}
           onStatusChange={(id, s) => { handleStatusChange(id, s); setViewRecord(null); }}
         />
       )}
@@ -1443,7 +1450,7 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
 // ═══════════════════════════════════════════════
 // VIEW / PRINT QUOTATION MODAL
 // ═══════════════════════════════════════════════
-const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConvert, onStatusChange, onQuotationUpdated, converting = false }) => {
+const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConvert, onStatusChange, onQuotationUpdated, onEdit, converting = false }) => {
   const [q, setQ] = useState(null);
   const [loading, setLoading] = useState(true);
   const [stockCheck, setStockCheck] = useState(null);   // live FIFO readiness
@@ -1629,6 +1636,17 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
   const stockReady = qStockSt === 'ready';
   const canConvert = ['approved', 'accepted'].includes(q.status) && !isExpired && q.conversionState !== 'full';
   const canEditValidity = !['converted', 'cancelled', 'expired'].includes(q.status) && q.conversionState !== 'full';
+  // Mirrors the server rule exactly: PUT /quotations/:id accepts draft and
+  // pending_approval only, so the button is not offered on anything else.
+  const canEditQuotation = ['draft', 'pending_approval'].includes(q.status) && q.conversionState !== 'full';
+  // The printed document carries only the columns that actually hold data, so a
+  // quotation without MRP or a unit breakdown prints as a clean price sheet
+  // instead of a table of dashes.
+  const printItems = q.items || [];
+  const showMrpColumn = printItems.some((item) => Number(item.mrp) > 0);
+  const showUnitBreakdown = printItems.some(
+    (item) => Number(item.boxes) > 0 || Number(item.pieces) > 0 || Number(item.sqft) > 0,
+  );
   const validityCountdown = isExpired
     ? `Expired ${Math.abs(finiteNumber(q.expiresInDays))} day${Math.abs(finiteNumber(q.expiresInDays)) === 1 ? '' : 's'} ago`
     : q.expiresInDays == null
@@ -1685,6 +1703,9 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
             {liveReadiness?.checkedAt ? `Stock checked at ${formatDate(liveReadiness.checkedAt, true)}` : ''}
           </div>
           <Space wrap size="small">
+            {canEditQuotation && onEdit && (
+              <Button type="primary" icon={<EditOutlined />} onClick={() => onEdit(q)}>Edit Quotation</Button>
+            )}
             <Button icon={<PrinterOutlined />} onClick={handlePrint}>Print PDF</Button>
             {canEditValidity && <Button icon={<CalendarOutlined />} onClick={openValidityEditor}>Edit Validity</Button>}
 
@@ -2000,10 +2021,18 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
                       </td>
                       <td className="px-3.5 py-3 min-w-48">
                         <div className="font-bold text-emerald-700">{formatMoney(item.rate ?? pricing.effectiveRate)}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">Base {formatMoney(pricing.baseRate)} · Pricing {formatMoney(pricing.pricingRate)}</div>
-                        <div className="text-[11px] text-slate-400">Minimum {formatMoney(pricing.minimumSellingRate)}</div>
+                        {/* The server drops the tier base, the minimum selling rate and the
+                            below-minimum flag for anyone without `quotation.cost.view`, and
+                            marks the line with costHidden. Showing them as ₹0 would read as
+                            a free quotation, so the whole block is omitted instead. */}
+                        {!item.costHidden && (
+                          <div className="text-[11px] text-slate-500 mt-0.5">Base {formatMoney(pricing.baseRate)} · Pricing {formatMoney(pricing.pricingRate)}</div>
+                        )}
+                        {!item.costHidden && (
+                          <div className="text-[11px] text-slate-400">Minimum {formatMoney(pricing.minimumSellingRate)}</div>
+                        )}
                         <div className="max-w-44 truncate text-[10px] text-slate-400">{pricing.sourceName || pricing.source || 'Quotation snapshot'}{pricing.requestedTier ? ` · ${pricing.requestedTier}` : ''}</div>
-                        {pricing.belowMinimum && <Tag color="red" className="mt-0.5 text-[10px]">Below minimum</Tag>}
+                        {!item.costHidden && pricing.belowMinimum && <Tag color="red" className="mt-0.5 text-[10px]">Below minimum</Tag>}
                       </td>
                       <td className="px-3.5 py-3 min-w-36">
                         <div>Line: {formatNumber(item.discount)} {item.discountType === 'percentage' ? '%' : `per ${item.unit || 'unit'}`}</div>
@@ -2167,30 +2196,60 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
           <div className="info-row">
             <div className="info-box"><div className="lbl">To</div>
               <div className="val">{q.dealerName || q.customerName}</div>
-              <div style={{fontSize:'10px',color:'#666'}}>{q.dealerCode || q.customerPhone}</div></div>
+              {(q.dealerCode || q.customerPhone)
+                ? <div style={{fontSize:'10px',color:'#666'}}>{q.dealerCode || q.customerPhone}</div>
+                : null}</div>
             <div className="info-box"><div className="lbl">Quotation No.</div>
               <div className="val">{q.quotationNumber}</div></div>
           </div>
           <table>
-            <thead><tr><th>#</th><th>Product</th><th>Qty</th><th>Rate</th><th>GST%</th><th style={{textAlign:'right'}}>Total</th></tr></thead>
-            <tbody>{q.items?.map((item, i) => (
-              <tr key={i}>
-                <td>{i + 1}</td>
-                <td style={{display:'flex',alignItems:'center',gap:'6px'}}>{item.productImage && <img src={getImageUrl(item.productImage)} style={{width:'24px',height:'24px',borderRadius:'3px',objectFit:'cover'}} />}<div><strong>{item.productName}</strong>{item.shade ? ` (${item.shade})` : ''}</div></td>
-                <td>{item.quantity} {item.unit}</td>
-                <td>{formatMoney(item.rate)}</td>
-                <td>{formatNumber(item.gstPercentage)}%</td>
-                <td style={{textAlign:'right'}}><strong>{formatMoney(item.totalAmount)}</strong></td>
-              </tr>
-            ))}</tbody>
+            <thead><tr>
+              <th>#</th><th>Product</th><th>Qty</th>
+              {showMrpColumn && <th style={{textAlign:'right'}}>MRP</th>}
+              <th style={{textAlign:'right'}}>Rate</th><th>GST%</th><th style={{textAlign:'right'}}>Total</th>
+            </tr></thead>
+            <tbody>{printItems.map((item, i) => {
+              const boxPcsSqft = [
+                Number(item.boxes) > 0 ? `${formatNumber(item.boxes)} Box` : null,
+                Number(item.pieces) > 0 ? `${formatNumber(item.pieces)} Pcs` : null,
+                Number(item.sqft) > 0 ? `${formatNumber(item.sqft)} Sqft` : null,
+              ].filter(Boolean).join(' · ');
+              return (
+                <tr key={item._id || i}>
+                  <td>{i + 1}</td>
+                  <td style={{display:'flex',alignItems:'center',gap:'6px'}}>
+                    {item.productImage && <img src={getImageUrl(item.productImage)} style={{width:'24px',height:'24px',borderRadius:'3px',objectFit:'cover'}} />}
+                    <div>
+                      <strong>{item.productName}</strong>
+                      {item.shade ? ` (${item.shade})` : ''}
+                      {item.productCode ? <div style={{fontSize:'9px',color:'#888'}}>{item.productCode}</div> : null}
+                    </div>
+                  </td>
+                  <td>
+                    <div>{formatNumber(item.quantity)} {item.unit}</div>
+                    {showUnitBreakdown && boxPcsSqft ? <div style={{fontSize:'9px',color:'#666'}}>{boxPcsSqft}</div> : null}
+                  </td>
+                  {showMrpColumn && <td style={{textAlign:'right'}}>{Number(item.mrp) > 0 ? formatMoney(item.mrp) : '—'}</td>}
+                  <td style={{textAlign:'right'}}>{formatMoney(item.rate)}</td>
+                  <td>{formatNumber(item.gstPercentage)}%</td>
+                  <td style={{textAlign:'right'}}><strong>{formatMoney(item.totalAmount)}</strong></td>
+                </tr>
+              );
+            })}</tbody>
           </table>
           <div className="totals">
             <div className="row"><span>Subtotal</span><span>{formatMoney(q.subtotal)}</span></div>
+            {finiteNumber(q.totalDiscount) > 0 && <div className="row"><span>Discount</span><span>− {formatMoney(q.totalDiscount)}</span></div>}
             <div className="row"><span>GST</span><span>{formatMoney(q.totalTax)}</span></div>
+            {finiteNumber(q.loadingCharges) > 0 && <div className="row"><span>Loading</span><span>{formatMoney(q.loadingCharges)}</span></div>}
             {finiteNumber(q.freightCharges) > 0 && <div className="row"><span>Freight</span><span>{formatMoney(q.freightCharges)}</span></div>}
+            {finiteNumber(q.installationCharges) > 0 && <div className="row"><span>Installation</span><span>{formatMoney(q.installationCharges)}</span></div>}
+            {finiteNumber(q.otherCharges) > 0 && <div className="row"><span>Other charges</span><span>{formatMoney(q.otherCharges)}</span></div>}
+            {finiteNumber(q.roundOff) !== 0 && <div className="row"><span>Round off</span><span>{formatMoney(q.roundOff)}</span></div>}
             <div className="row grand"><span>Grand Total</span><span>{formatMoney(q.grandTotal)}</span></div>
           </div>
-          {q.termsAndConditions && <div className="terms"><strong>Terms &amp; Conditions:</strong> {q.termsAndConditions}</div>}
+          {q.remarks && <div className="terms"><strong>Remarks:</strong> {q.remarks}</div>}
+          {q.termsAndConditions && <div className="terms"><strong>Terms and Conditions:</strong> {q.termsAndConditions}</div>}
           <div className="footer">
             <div className="sign-line">Prepared By</div>
             <div className="sign-line">Authorized Signatory</div>

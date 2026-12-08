@@ -40,7 +40,7 @@ const Header = ({ onMenuToggle }) => {
   };
 
   return (
-    <header className="flex items-center justify-between h-16 px-4 bg-white border-b border-gray-200 shadow-sm lg:px-6">
+    <header className="flex items-center justify-between h-16 px-4 bg-white border-b border-gray-200 shadow-sm lg:px-6" style={{minHeight: '64px', overflow: 'visible'}}>
       {/* Left: Hamburger + Logo */}
       <div className="flex items-center space-x-3">
         {/* Mobile hamburger */}
@@ -53,18 +53,16 @@ const Header = ({ onMenuToggle }) => {
         </button>
 
         {/* Company Logo */}
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center -ml-2">
           <img
-            src="/logo.jpeg"
+            src="/logo 1.png"
             alt="BDMTILES"
-            className="h-8 w-8 rounded object-contain"
+            className="h-14 w-auto object-contain"
+            style={{transform: 'scaleX(0.85)'}}
             onError={(e) => {
               e.target.style.display = 'none';
             }}
           />
-          <span className="text-lg font-bold text-gray-800 hidden sm:block">
-            BDM<span className="text-[#FF5F03]">TILES</span>
-          </span>
         </div>
       </div>
 

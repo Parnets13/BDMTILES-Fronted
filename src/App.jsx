@@ -174,6 +174,9 @@ import DealerSupportChat from './pages/dealer-app/DealerSupportChat.jsx';
 import AssetMaster from './pages/assets/AssetMaster.jsx';
 import AssetAssignment from './pages/assets/AssetAssignment.jsx';
 import AssetMaintenance from './pages/assets/AssetMaintenance.jsx';
+import CollectReviews from './pages/googleReviews/CollectReviews.jsx';
+import ReviewRegister from './pages/googleReviews/ReviewRegister.jsx';
+import PartnerCommissions from './pages/partners/PartnerCommissions.jsx';
 import EmployeeAssetHistory from './pages/assets/EmployeeAssetHistory.jsx';
 
 // SE App Admin Views
@@ -718,6 +721,13 @@ const App = () => {
         <Route path="/assets/assignment" element={<ProtectedRoute requiredPermission="asset.management"><AssetAssignment /></ProtectedRoute>} />
         <Route path="/assets/employee-history" element={<ProtectedRoute requiredPermission="asset.management"><EmployeeAssetHistory /></ProtectedRoute>} />
         <Route path="/assets/maintenance" element={<ProtectedRoute requiredPermission="asset.management"><AssetMaintenance /></ProtectedRoute>} />
+
+        {/* Google Reviews — collection and the per-review incentive */}
+        <Route path="/google-reviews/collect" element={<ProtectedRoute requiredPermission="google.review.collect"><CollectReviews /></ProtectedRoute>} />
+        <Route path="/google-reviews/register" element={<ProtectedRoute requiredPermission="google.review.collect"><ReviewRegister /></ProtectedRoute>} />
+
+        {/* Channel partners — the partner sees only their own ledger server-side */}
+        <Route path="/partners/commissions" element={<ProtectedRoute requiredPermission="partner.commission.view"><PartnerCommissions /></ProtectedRoute>} />
 
         {/* HRMS — additional */}
         <Route path="/hrms/overtime-calculation" element={<ProtectedRoute requiredPermission="attendance.master"><OvertimeCalculation /></ProtectedRoute>} />

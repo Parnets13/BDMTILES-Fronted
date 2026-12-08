@@ -51,7 +51,7 @@ const SiteSettingsPage = () => {
       <div className="flex justify-between items-center mb-5">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Site Settings</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Header logo, brand text and contact number shown on the website</p>
+          <p className="text-sm text-gray-500 mt-0.5">Header logo, brand banner, and contact number shown on the website</p>
         </div>
         <div className="flex gap-2">
           <Button icon={<ReloadOutlined />} onClick={loadSettings} loading={loading}>Refresh</Button>
@@ -66,12 +66,13 @@ const SiteSettingsPage = () => {
             <WebImageUpload />
           </Form.Item>
 
-          <Divider orientation="left" className="!text-sm">Brand Text</Divider>
-          <Form.Item name="brandName" label="Brand Name" rules={[{ required: true, message: 'Brand name is required' }]}>
-            <Input placeholder="e.g. BDM TILES" />
-          </Form.Item>
-          <Form.Item name="brandTagline" label="Tagline">
-            <Input placeholder="e.g. BISHNOI CERAMICS" />
+          <Divider orientation="left" className="!text-sm">Brand</Divider>
+          <Form.Item
+            name="brandBanner"
+            label="Brand Banner Image"
+            extra="This image replaces the brand name and tagline text in the storefront header. Recommended: transparent PNG, ~200×50 px."
+          >
+            <WebImageUpload />
           </Form.Item>
 
           <Divider orientation="left" className="!text-sm">Contact</Divider>
